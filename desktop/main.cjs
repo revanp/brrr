@@ -91,17 +91,35 @@ app.whenReady().then(async () => {
     }
   }
   ipcMain.handle('profiles:list', () => [...profiles.values()].map(({ secret, ...profile }) => profile));
-  ipcMain.handle('profiles:save', async (_, profile) => {
-    const { id, name, driver, endpoint, uri } = profile;
+  function readConfig(id) {
+    const profile = profiles.get(id);
+    if (sessionSecrets.has(id)) return sessionSecrets.get(id);
+    if (!profile?.secret || !canStoreSecrets()) return null;
+    try {
+      const decoded = safeStorage.decryptString(Buffer.from(profile.secret, 'base64'));
+      return profile.version === 2 ? JSON.parse(decoded) : { uri: decoded };
+    } catch { return null; }
+  }
+  ipcMain.handle('profiles:config', (_, id) => readConfig(id));
+  ipcMain.handle('profiles:file', async event => {
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      properties: ['openFile', 'showHiddenFiles']
+    });
+    return result.filePaths[0];
+  });
+  ipcMain.handle('profiles:save', async (_, { id, name, driver, uri, settings }) => {
+    const config = { uri, settings };
+    const secret = canStoreSecrets() ? safeStorage.encryptString(JSON.stringify(config)).toString('base64') : undefined;
     const previous = profiles.get(id);
-    let secret = previous?.secret;
-    if (uri) {
-      if (canStoreSecrets()) secret = safeStorage.encryptString(uri).toString('base64');
-      else secret = undefined;
-      sessionSecrets.set(id, uri);
+    profiles.set(id, { id, name, driver, secret, version: 2 });
+    try {
+      await saveProfiles();
+    } catch (error) {
+      if (previous) profiles.set(id, previous);
+      else profiles.delete(id);
+      throw error;
     }
-    profiles.set(id, { id, name, driver, endpoint, secret });
-    await saveProfiles();
+    sessionSecrets.set(id, config);
     return { persistent: Boolean(secret) };
   });
   ipcMain.handle('profiles:remove', async (_, id) => {
@@ -115,16 +133,16 @@ app.whenReady().then(async () => {
       const profile = profiles.get(request.connection);
       if (!profile) return { error: 'Connection profile not found.' };
       request.driver = profile.driver;
-      request.uri = sessionSecrets.get(profile.id);
-      if (!request.uri && profile.secret && canStoreSecrets()) {
-        try { request.uri = safeStorage.decryptString(Buffer.from(profile.secret, 'base64')); }
-        catch { return { needsURI: true }; }
-      }
-      if (!request.uri) return { needsURI: true };
+      const config = readConfig(profile.id);
+      if (!config) return { needsURI: true };
+      Object.assign(request, config);
     }
-    if (request.uri) {
+    if (request.action === 'connect' || request.action === 'test') {
       const result = await database(request);
-      if (result.error) result.error = result.error.replaceAll(request.uri, '[connection string]');
+      if (request.action === 'connect') result.defaultDB = request.settings?.db;
+      for (const value of [request.uri, request.settings?.password, request.settings?.jumpPassword, request.settings?.passphrase]) {
+        if (result.error && value) result.error = result.error.replaceAll(value, '[redacted]');
+      }
       return result;
     }
     return database(request);

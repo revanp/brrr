@@ -17,7 +17,9 @@ Brrr opens **Studio Demo** with sample customer data. Try **Run query**, switch 
 
 ## Connect a database
 
-Click **New connection**, choose an engine, name the profile, and enter a connection string. Replace the example values with your own.
+Click **New connection**, select an engine, and name the profile. Enter the host, port, username, password, and database in **Host & credentials**. MongoDB also accepts an authentication database.
+
+Alternatively, select **Connection string**. This field displays the complete string, including any credentials.
 
 | Engine | Example connection string |
 | --- | --- |
@@ -27,7 +29,13 @@ Click **New connection**, choose an engine, name the profile, and enter a connec
 
 Click **Test connection**, then **Save & connect**. PostgreSQL shows schemas in the database named in the connection string. MySQL and MongoDB let you select a database in the sidebar.
 
-Brrr uses Electron’s `safeStorage` to encrypt saved connection strings when a supported system keyring is available. Otherwise, Brrr keeps the connection string in memory and asks for it again after restart.
+### Connection options
+
+- **SSH tunnel** — Enter the SSH host, port, and user. Authenticate with a password or a private key file and optional passphrase. Supply a trusted `SHA256:…` host key fingerprint or use an existing entry in `~/.ssh/known_hosts`. The database address must be reachable from the SSH server.
+- **SSL / TLS** — Choose verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
+- **Advanced** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
+
+Brrr encrypts connection settings with Electron’s `safeStorage` when a supported system keyring is available. Otherwise the settings last for the session. Profile names and driver types are stored locally. Keep referenced keys and certificates at their original paths.
 
 ## Work with data
 

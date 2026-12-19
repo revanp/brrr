@@ -448,7 +448,8 @@ async function connect(profile) {
     profile.databases = [];
     profile.objects = new Map();
     profile.databases = await get('databases',{ connection:profile.id }) || [];
-    await selectDatabase(profile,profile.databases[0]);
+    const preferred = profile.databases.includes(response.defaultDB) ? response.defaultDB : profile.databases[0];
+    await selectDatabase(profile,preferred);
   } catch (error) {
     profile.opened = true;
     treeError = error.message;
@@ -458,7 +459,48 @@ async function connect(profile) {
 
 const form = $('connection-form');
 const modal = $('connection-dialog');
+const fields = form.elements;
+const ports = {postgres:'5432',mysql:'3306',mongo:'27017'};
+function showPanel(page) {
+  for (const panel of form.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== page;
+  for (const button of form.querySelectorAll('[data-page]')) button.setAttribute('aria-pressed',String(button.dataset.page === page));
+}
+function toggleFields(id,enabled) {
+  const group = $(id);
+  group.hidden = !enabled;
+  group.disabled = !enabled;
+}
+function syncForm() {
+  const structured = fields.mode.value === 'fields';
+  toggleFields('fields-mode',structured);
+  toggleFields('string-mode',!structured);
+  $('auth-source').hidden = editDriver !== 'mongo';
+  fields.authSource.disabled = editDriver !== 'mongo';
+  toggleFields('ssh-options',fields.ssh.checked);
+  const key = fields.method.value === 'key';
+  toggleFields('ssh-key',key);
+  $('ssh-password').hidden = key;
+  fields.jumpPassword.disabled = key;
+  toggleFields('tls-options',fields.tlsMode.value === 'verify');
+}
+for (const button of form.querySelectorAll('[data-page]')) button.onclick = () => showPanel(button.dataset.page);
+for (const input of form.querySelectorAll('[data-path]')) {
+  const row = node('span','file-field');
+  input.replaceWith(row);
+  const browse = iconButton('folder','Browse for ' + input.name,async event => {
+    event.preventDefault();
+    const file = await api.pickFile();
+    if (file) input.value = file;
+  });
+  browse.type = 'button';
+  row.append(input,browse);
+}
+form.onchange = syncForm;
+form.addEventListener('invalid',event => {
+  if (event.target === form.querySelector(':invalid:is(input,select)')) showPanel(event.target.closest('section').dataset.panel);
+},true);
 function chooseDriver(driver) {
+  if (!fields.port.value || fields.port.value === ports[editDriver]) fields.port.value = ports[driver];
   editDriver = driver;
   $('uri-hint').textContent = engines[driver].sample;
   $('driver-options').replaceChildren(...Object.entries(engines).map(([key, engine]) => {
@@ -468,42 +510,64 @@ function chooseDriver(driver) {
     button.onclick = () => chooseDriver(key);
     return button;
   }));
+  syncForm();
 }
-function openConnection(profile, missing = false) {
+async function openConnection(profile, missing = false) {
+  const config = profile && !missing ? await api.config(profile.id) : null;
   editProfile = profile;
   form.reset();
-  form.elements.name.value = profile?.name || '';
+  fields.name.value = profile?.name || '';
   $('form-title').textContent = profile ? 'Edit connection' : 'New connection';
   $('remove').hidden = !profile;
-  $('form-feedback').textContent = missing ? 'Re-enter the connection string for this session.' : '';
+  $('form-feedback').classList.remove('error');
+  $('form-feedback').textContent = profile && !config ? 'Re-enter connection details for this session.' : '';
   chooseDriver(profile?.driver || 'postgres');
+  for (const [name,value] of Object.entries(config?.settings || {})) {
+    if (name === 'ssh') fields.ssh.checked = value;
+    else if (fields[name]) fields[name].value = value;
+  }
+  fields.mode.value = config?.uri ? 'string' : 'fields';
+  fields.uri.value = config?.uri || '';
+  syncForm();
+  showPanel('general');
   modal.showModal();
 }
 async function submitConnection(save) {
+  syncForm();
   if (!form.reportValidity()) return;
-  const uri = form.elements.uri.value.trim();
-  const name = form.elements.name.value.trim();
-  if (!uri || !name) return;
-  const profile = { id:editProfile?.id || crypto.randomUUID(), name, driver:editDriver };
+  const {name,mode,uri,...settings} = Object.fromEntries(new FormData(form));
+  settings.ssh = Boolean(settings.ssh);
+  settings.timeout = Number(settings.timeout);
+  settings.pool = Number(settings.pool);
+  const profile = { id:editProfile?.id || crypto.randomUUID(), name:name.trim(), driver:editDriver };
   const feedback = $('form-feedback');
+  if (!profile.name || (mode === 'string' && !uri.trim())) {
+    feedback.textContent = 'Enter a name and connection details.';
+    showPanel('general');
+    return;
+  }
+  if (save && editProfile && tabs.some(tab => tab.connection === profile.id) &&
+      !confirm('Saving reconnects this profile and closes its tabs. Continue?')) return;
+  const config = {uri:uri?.trim() || '',settings};
   feedback.classList.remove('error');
   feedback.textContent = 'Connecting…';
-  for (const control of form.elements) control.disabled = true;
+  for (const control of fields) control.disabled = true;
   try {
-    await get('test',{driver:profile.driver,uri});
+    await get('test',{driver:profile.driver,...config});
     feedback.textContent = 'Connection successful';
     if (!save) return;
-    const {persistent} = await api.save({...profile,uri});
+    const {persistent} = await api.save({...profile,...config});
     if (editProfile) forgetTabs(profile.id);
     connections.set(profile.id,profile);
     modal.close();
-    if (!persistent) toast('Keyring unavailable. Enter the connection string again after restart.');
+    if (!persistent) toast('Keyring unavailable. Re-enter connection details after restart.');
     await connect(profile);
   } catch (error) {
     feedback.textContent = error.message;
     feedback.classList.add('error');
   } finally {
-    for (const control of form.elements) control.disabled = false;
+    for (const control of fields) control.disabled = false;
+    syncForm();
   }
 }
 function forgetTabs(id) {

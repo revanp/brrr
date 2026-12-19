@@ -56,13 +56,55 @@
 <footer class="statusbar"><span><i class="online-dot"></i><span id="status">Ready</span></span><span><span data-icon="keyboard"></span><span>UTF-8</span><span class="status-divider"></span><span>Brrr v0.1.0</span></span></footer>
 <dialog id="connection-dialog">
   <form id="connection-form">
-    <div class="dialog-title"><div class="dialog-icon" data-icon="plug"></div><button type="button" class="icon-button" data-close="connection-dialog" aria-label="Close"><span data-icon="x"></span></button></div>
-    <h1 id="form-title">New connection</h1>
-    <p>Connect a database to your workspace.</p>
-    <fieldset><legend>Database engine</legend><div id="driver-options"></div></fieldset>
-    <label>Connection name<input name="name" placeholder="e.g. Production" required maxlength="80"></label>
-    <label>Connection string<input name="uri" type="password" required autocomplete="off" spellcheck="false"></label>
-    <div class="form-hint" id="uri-hint"></div>
+    <div class="dialog-title"><h1 id="form-title">New connection</h1><button type="button" class="icon-button" data-close="connection-dialog" aria-label="Close"><span data-icon="x"></span></button></div>
+    <div id="driver-options"></div>
+    <nav id="config-nav" aria-label="Connection settings">
+      <button type="button" data-page="general">General</button>
+      <button type="button" data-page="ssh">SSH tunnel</button>
+      <button type="button" data-page="tls">SSL / TLS</button>
+      <button type="button" data-page="advanced">Advanced</button>
+    </nav>
+    <section data-panel="general">
+      <label>Connection name<input name="name" placeholder="e.g. Production" required maxlength="80"></label>
+      <div class="mode-switch">
+        <label><input type="radio" name="mode" value="fields" checked>Host &amp; credentials</label>
+        <label><input type="radio" name="mode" value="string">Connection string</label>
+      </div>
+      <fieldset id="fields-mode">
+        <div class="pair address"><label>Host<input name="host" value="localhost" required></label><label>Port<input name="port" type="number" min="1" max="65535" required></label></div>
+        <div class="pair"><label>Username<input name="user" autocomplete="off"></label><label>Password<input name="password" type="password" autocomplete="new-password"></label></div>
+        <div class="pair"><label>Database<input name="db" placeholder="Optional"></label><label id="auth-source">Authentication database<input name="authSource" placeholder="Database or admin"></label></div>
+      </fieldset>
+      <fieldset id="string-mode">
+        <label>Connection string<input name="uri" type="text" required autocomplete="off" spellcheck="false"></label>
+        <div class="form-hint" id="uri-hint"></div>
+      </fieldset>
+    </section>
+    <section data-panel="ssh">
+      <label class="toggle"><input type="checkbox" name="ssh">Connect through SSH</label>
+      <fieldset id="ssh-options">
+        <div class="pair address"><label>SSH host<input name="jumpHost" required placeholder="bastion.example.com"></label><label>Port<input name="jumpPort" type="number" min="1" max="65535" value="22" required></label></div>
+        <div class="pair"><label>SSH username<input name="jumpUser" required></label><label>Authentication<select name="method"><option value="password">Password</option><option value="key">Private key</option></select></label></div>
+        <label id="ssh-password">SSH password<input name="jumpPassword" type="password" required autocomplete="new-password"></label>
+        <fieldset id="ssh-key"><label>Private key file<input name="keyFile" data-path required></label><label>Passphrase<input name="passphrase" type="password" placeholder="Optional" autocomplete="new-password"></label></fieldset>
+        <label>Host key fingerprint<input name="fingerprint" placeholder="SHA256:… or leave blank for ~/.ssh/known_hosts"></label>
+      </fieldset>
+      <p>Use the database host and port as seen from the SSH server. Verify its host key with a trusted fingerprint or your known_hosts file.</p>
+    </section>
+    <section data-panel="tls">
+      <label>Transport security<select name="tlsMode"><option value="default">Use driver or connection string settings</option><option value="verify">Require TLS and verify server identity</option></select></label>
+      <fieldset id="tls-options">
+        <label>CA certificate<input name="ca" data-path placeholder="System trust store"></label>
+        <label>Server name<input name="serverName" placeholder="Defaults to database host"></label>
+        <label>Client certificate<input name="cert" data-path placeholder="Optional PEM file"></label>
+        <label>Client private key<input name="certKey" data-path placeholder="Optional PEM file"></label>
+      </fieldset>
+      <p>Choose verified TLS to require encryption. For mutual TLS, provide both client files.</p>
+    </section>
+    <section data-panel="advanced">
+      <div class="pair"><label>Connect timeout (seconds)<input name="timeout" type="number" min="1" max="30" value="10" required></label><label>Max connections<input name="pool" type="number" min="1" max="100" value="4" required></label></div>
+      <p>Timeout applies to SSH and database connection checks. The connection limit applies per pool.</p>
+    </section>
     <div class="form-feedback" id="form-feedback" role="status"></div>
     <div class="dialog-actions"><button type="button" class="button danger" id="remove">Remove</button><button type="button" class="button" id="test">Test connection</button><button type="submit" class="button primary" id="save">Save &amp; connect</button></div>
   </form>

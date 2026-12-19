@@ -11,22 +11,24 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"golang.org/x/crypto/ssh"
 )
 
 const rowLimit = 500
 
 type request struct {
+	Settings                                                         settings
 	ID                                                               int
 	Action, Driver, URI, Connection, Query, Database, Schema, Object string
 	Offset                                                           int
 }
 type connection struct {
+	jump   *ssh.Client
 	driver string
 	sql    *sql.DB
 	mongo  *mongo.Client
@@ -74,53 +76,29 @@ func main() {
 	}
 }
 
-func open(ctx context.Context, req request) (*connection, error) {
-	conn := &connection{driver: req.Driver}
-	switch req.Driver {
-	case "mysql", "postgres":
-		driver := map[string]string{"mysql": "mysql", "postgres": "pgx"}[req.Driver]
-		db, err := sql.Open(driver, req.URI)
-		if err != nil {
-			return nil, err
-		}
-		db.SetMaxOpenConns(4)
-		// A statement must never inherit another tab’s transaction or session settings.
-		db.SetMaxIdleConns(0)
-		conn.sql = db
-		if err = db.PingContext(ctx); err != nil {
-			conn.close()
-			return nil, err
-		}
-	case "mongo":
-		client, err := mongo.Connect(options.Client().ApplyURI(req.URI).SetServerSelectionTimeout(8 * time.Second))
-		if err != nil {
-			return nil, err
-		}
-		conn.mongo = client
-		if err = client.Ping(ctx, nil); err != nil {
-			conn.close()
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf("unsupported database driver")
-	}
-	return conn, nil
-}
-
 func (c *connection) close() {
+	if c.jump != nil {
+		defer c.jump.Close()
+	}
 	if c.sql != nil {
 		_ = c.sql.Close()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = c.mongo.Disconnect(ctx)
+	if c.mongo != nil {
+		_ = c.mongo.Disconnect(ctx)
+	}
 }
 
 func (s *server) handle(ctx context.Context, req request) (any, error) {
 	switch req.Action {
 	case "test", "connect":
-		short, cancel := context.WithTimeout(ctx, 10*time.Second)
+		timeout := req.Settings.Timeout
+		if timeout < 1 || timeout > 30 {
+			timeout = 10
+		}
+		short, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 		defer cancel()
 		conn, err := open(short, req)
 		if err != nil {

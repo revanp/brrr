@@ -151,3 +151,22 @@ form input { background: #111319; border: 1px solid #343847; padding: 9px; borde
 .document-json { max-height: 50vh; overflow: auto; color: #c2e9ab; font: 12px/1.65 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 #mongo-mode { color: var(--text); background: var(--panel-raised); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
 @media(max-width: 1020px) { .shortcut { display: none; } .toolbar-actions { gap: 4px; } }
+#connection-dialog { width:min(580px,95vw); max-height:94vh; }
+#connection-form .dialog-title h1 { margin:0; }
+#connection-form #driver-options { margin-top:18px; }
+#config-nav { display:flex; gap:18px; margin:14px 0 18px; border-bottom:1px solid var(--line); }
+#config-nav button { padding:10px 0; border:0; background:none; color:var(--muted); border-bottom:2px solid transparent; }
+#config-nav [aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+#connection-form section, #connection-form fieldset, #connection-form label { display:grid; gap:12px; margin:0; min-width:0; }
+#connection-form section { animation:enter .15s ease-out; }
+#connection-form label { gap:6px; font-size:12px; font-weight:550; color:#d7dae6; }
+#connection-form select { background:#111319; color:var(--text); border:1px solid #343847; border-radius:6px; padding:8px; }
+#connection-form p { margin:0; line-height:1.55; font-size:12px; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.address { grid-template-columns:1fr 100px; }
+.mode-switch, #connection-form .mode-switch label, #connection-form .toggle, .file-field { display:flex; gap:8px; align-items:center; }
+.mode-switch { gap:22px; padding:4px 0; }
+#connection-form input:is([type=checkbox],[type=radio]) { width:auto; accent-color:var(--accent); margin:0; }
+.file-field input { min-width:0; }
+#form-feedback { margin-top:14px; }
+#connection-form .dialog-actions { position:sticky; bottom:0; padding:10px 0; background:var(--panel); }
