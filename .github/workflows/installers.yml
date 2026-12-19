@@ -1,0 +1,37 @@
+name: Build installers
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, artifact: linux-x64 }
+          - { runner: windows-latest, artifact: windows-x64 }
+          - { runner: macos-15, artifact: macos-arm64 }
+          - { runner: macos-15-intel, artifact: macos-x64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: go test ./...
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brrr-${{ matrix.artifact }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: error

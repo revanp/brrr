@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Brrr</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="bundle.css">
+<script defer src="bundle.js"></script>
+</head>
+<body>
+<header class="titlebar">
+  <div class="brand"><span class="brand-mark" data-icon="bolt"></span><strong>Brrr<span>.</span></strong></div>
+  <div class="title-center"><span data-icon="panels"></span> Database workspace</div>
+  <button class="title-action icon-button" id="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><span data-icon="keyboard"></span></button>
+</header>
+<div class="workspace">
+  <aside class="sidebar">
+    <div class="sidebar-top">
+      <div class="section-label">WORKSPACE</div>
+      <button class="button connection-button" id="create"><span data-icon="plus"></span> New connection</button>
+      <label class="search"><span data-icon="search"></span><input id="search" placeholder="Filter objects…" aria-label="Filter objects"><kbd>/</kbd></label>
+    </div>
+    <div class="explorer-head"><span>CONNECTIONS</span><button class="icon-button" id="refresh" aria-label="Refresh explorer" title="Refresh explorer"><span data-icon="refresh"></span></button></div>
+    <nav class="tree" id="tree" aria-label="Database explorer"></nav>
+    <div class="sidebar-footer"><span class="online-dot"></span><span id="workspace-status">Sample workspace</span></div>
+  </aside>
+  <main class="main">
+    <div class="context">
+      <div class="crumbs"><span data-icon="database"></span><span id="connection-name">Studio Demo</span><span data-icon="chevron"></span><strong id="database-name">studio</strong></div>
+      <span class="connection-badge" id="connection-badge"><i></i> Demo mode</span>
+    </div>
+    <div class="editor-panel">
+      <div class="tabs"><div id="tabs" role="tablist" aria-label="Query editors"></div><button class="icon-button add-tab" id="new-query" aria-label="New query tab" title="New query tab"><span data-icon="plus"></span></button></div>
+      <div class="editor-toolbar">
+        <div class="editor-label"><span data-icon="code"></span><strong id="editor-label">SQL Editor</strong></div>
+        <div class="toolbar-actions">
+        <select id="mongo-mode" aria-label="MongoDB operation"><option value="query">Find filter</option><option value="command">Database command</option></select>
+        <button class="icon-button" id="open-file" title="Open query file" aria-label="Open query file"><span data-icon="folder"></span></button>
+        <button class="icon-button" id="save-file" title="Save query file" aria-label="Save query file"><span data-icon="download"></span></button><span class="shortcut" id="run-shortcut">Ctrl ↵</span><button class="button primary" id="run"><span data-icon="play"></span> Run query</button></div>
+      </div>
+      <div id="editor"></div>
+      <div class="editor-footer"><span id="editor-mode">PostgreSQL</span><span id="position">Ln 1, Col 1</span></div>
+    </div>
+    <section class="result-panel" aria-label="Query results">
+      <div class="result-bar">
+        <div class="result-tabs"><button class="result-tab active" id="result-view"><span data-icon="table"></span> Results</button><button class="result-tab" id="structure-view"><span data-icon="columns"></span> Structure</button></div>
+        <div class="result-actions"><span id="result-count"></span><button class="button export-button" id="export"><span data-icon="download"></span> Export CSV</button></div>
+      </div>
+      <div id="output" class="output" aria-live="polite"></div>
+      <div class="result-footer"><span id="result-status"></span><div class="pagination"><button class="icon-button" id="back" aria-label="Previous page"><span data-icon="left"></span></button><span id="page">Page 1</span><button class="icon-button" id="next" aria-label="Next page"><span data-icon="chevron"></span></button></div></div>
+    </section>
+  </main>
+</div>
+<footer class="statusbar"><span><i class="online-dot"></i><span id="status">Ready</span></span><span><span data-icon="keyboard"></span><span>UTF-8</span><span class="status-divider"></span><span>Brrr v0.1.0</span></span></footer>
+<dialog id="connection-dialog">
+  <form id="connection-form">
+    <div class="dialog-title"><div class="dialog-icon" data-icon="plug"></div><button type="button" class="icon-button" data-close="connection-dialog" aria-label="Close"><span data-icon="x"></span></button></div>
+    <h1 id="form-title">New connection</h1>
+    <p>Connect a database to your workspace.</p>
+    <fieldset><legend>Database engine</legend><div id="driver-options"></div></fieldset>
+    <label>Connection name<input name="name" placeholder="e.g. Production" required maxlength="80"></label>
+    <label>Connection string<input name="uri" type="password" required autocomplete="off" spellcheck="false"></label>
+    <div class="form-hint" id="uri-hint"></div>
+    <div class="form-feedback" id="form-feedback" role="status"></div>
+    <div class="dialog-actions"><button type="button" class="button danger" id="remove">Remove</button><button type="button" class="button" id="test">Test connection</button><button type="submit" class="button primary" id="save">Save &amp; connect</button></div>
+  </form>
+</dialog>
+<dialog id="shortcuts-dialog"><div class="help"><div class="dialog-title"><h1>Keyboard shortcuts</h1><button class="icon-button" data-close="shortcuts-dialog" aria-label="Close"><span data-icon="x"></span></button></div><dl><div><dt>Run query or selection</dt><dd id="shortcut-help"></dd></div><div><dt>Focus object filter</dt><dd><kbd>/</kbd></dd></div><div><dt>Close dialog</dt><dd><kbd>Esc</kbd></dd></div></dl></div></dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>
