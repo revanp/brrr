@@ -92,4 +92,4 @@ To build all platforms, run [Build installers](https://github.com/revanp/brrr/ac
 - [workspace.go](workspace.go) plans transactional SQL edits and loads schema diagrams.
 - [main.go](main.go) handles database connections, schema inspection, and query execution.
 - [desktop/](desktop/) launches the Go process and manages Electron windows, profiles, and file exports.
-- [ui/](ui/) contains the workspace and CodeMirror editor. Edit `app.js`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.
+- [ui/](ui/) contains the React workspace and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.

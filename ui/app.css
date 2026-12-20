@@ -43,7 +43,8 @@
 * {
   box-sizing: border-box;
 }
-body {
+body { margin:0; }
+.shell {
   margin: 0;
   height: 100vh;
   display: grid;
@@ -912,7 +913,7 @@ kbd {
 .browse #editor,
 .browse .toolbar-actions,
 .browse .editor-toolbar .toolbar-actions,
-body:not(.mongo) #mongoOptions,
+.shell:not(.mongo) #mongoOptions,
 .mongo #explain {
   display: none;
 }
@@ -1564,3 +1565,7 @@ summary {
 .object-menu button[data-danger] {
   color: var(--danger);
 }
+
+#connection-dialog>.dialog-title,#shortcuts-dialog>.dialog-title{padding:12px 22px;border-bottom:1px solid var(--line)}
+#connection-form{padding-top:0}
+#sheet.palette input{width:100%}

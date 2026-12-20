@@ -1,0 +1,40 @@
+export type Driver='postgres'|'mysql'|'mongo'
+export interface Profile { id:string; name:string;driver:Driver }
+export interface Config {uri:string;settings?:Record<string,string|boolean|number>}
+export interface Entity {name:string;schema:string;kind:string}
+export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number}
+export type Diagram=[string,[string,string,string][]][]
+export type Edit={values:Record<string,unknown>;before?:Record<string,unknown>}
+export interface Scope {connection:string;database:string;object?:string;schema?:string}
+type Operation<P,R>={params:P;data:R}
+export interface Operations {
+ connect:Operation<{connection:string},boolean>
+ disconnect:Operation<{connection:string},boolean>
+ test:Operation<Config&{driver:Driver},boolean>
+ databases:Operation<{connection:string},string[]>
+ objects:Operation<Scope,Entity[]>
+ structure:Operation<Scope,Result>
+ preview:Operation<Scope&{offset:number},Result>
+ query:Operation<Scope&{query:string;limit?:number;sort?:string},Result>
+ command:Operations['query']
+ plan:Operation<Scope&{edits:Edit[]},string>
+ apply:Operation<Scope&{edits:Edit[]},null>
+ indexes:Operation<Scope,Result>
+ foreignKeys:Operations['indexes']
+ diagram:Operation<Scope,Diagram>
+}
+export type Op=keyof Operations
+export type Request<K extends Op=Op>={action:K}&Operations[K]['params']
+export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:string;defaultDB?:string;needsURI?:boolean}
+export interface Bridge{
+ request<K extends Op>(request:Request<K>):Promise<Reply<K>>
+ profiles():Promise<Profile[]>
+ config(id:string):Promise<Config|null>
+ pickFile():Promise<string|undefined>
+ save(profile:Profile&Config):Promise<{persistent:boolean}>
+ remove(id:string):Promise<void>
+ export(csv:string):Promise<boolean>
+ window(action:'minimize'|'maximize'|'close'):Promise<void>
+ platform:string
+}
+declare global {interface Window {brrr?:Bridge}}

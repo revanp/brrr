@@ -1,5 +1,9 @@
+.DS_Store
+.commandcode/
 node_modules/
 bin/
 dist/
 ui/bundle.*
 ui/*.woff*
+desktop/main.cjs
+desktop/preload.cjs

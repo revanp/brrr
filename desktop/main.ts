@@ -1,14 +1,16 @@
-const { app, BrowserWindow, ipcMain, dialog, safeStorage } = require('electron');
-const { spawn } = require('node:child_process');
-const { createInterface } = require('node:readline');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-
-let engine;
+import {app,BrowserWindow,ipcMain,dialog,safeStorage} from 'electron'
+import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
+import * as fs from 'node:fs/promises'
+import * as path from 'node:path'
+import type {Profile,Config,Reply,Request} from '../shared/api'
+type Stored=Profile&{version?:number;secret?:string}
+type EngineRequest=Request&Partial<Config&Pick<Profile,'driver'>>
+let engine:ReturnType<typeof startEngine>|undefined;
 let nextId = 0;
-const pending = new Map();
-const profiles = new Map();
-const sessionSecrets = new Map();
+const pending = new Map<number,(value:Reply)=>void>();
+const profiles = new Map<string,Stored>();
+const sessionSecrets = new Map<string,Config>();
 const profilePath = () => path.join(app.getPath('userData'), 'connections.json');
 let persist = Promise.resolve();
 
@@ -40,10 +42,10 @@ function startEngine() {
   return child;
 }
 
-function database(request) {
+function database(request:EngineRequest) {
   const child = engine || startEngine();
   const id = ++nextId;
-  return new Promise((resolve) => {
+  return new Promise<Reply>((resolve) => {
     pending.set(id, resolve);
     child.stdin.write(JSON.stringify({ ...request, id }) + '\n');
   });
@@ -87,16 +89,16 @@ app.whenReady().then(async () => {
       profiles.set(profile.id, profile);
     }
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      dialog.showErrorBox('Could not load Brrr connections', error.message);
+    if (!(error instanceof Error && 'code' in error && error.code==='ENOENT')) {
+      dialog.showErrorBox('Could not load Brrr connections', String(error));
       app.quit();
       return;
     }
   }
   ipcMain.handle('profiles:list', () => [...profiles.values()].map(({ secret, ...profile }) => profile));
-  function readConfig(id) {
+  function readConfig(id:string):Config|null {
     const profile = profiles.get(id);
-    if (sessionSecrets.has(id)) return sessionSecrets.get(id);
+    if (sessionSecrets.has(id)) return sessionSecrets.get(id)!;
     if (!profile?.secret || !canStoreSecrets()) return null;
     try {
       const decoded = safeStorage.decryptString(Buffer.from(profile.secret, 'base64'));
@@ -105,12 +107,12 @@ app.whenReady().then(async () => {
   }
   ipcMain.handle('profiles:config', (_, id) => readConfig(id));
   ipcMain.handle('profiles:file', async event => {
-    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!,  {
       properties: ['openFile', 'showHiddenFiles']
     });
     return result.filePaths[0];
   });
-  ipcMain.handle('profiles:save', async (_, { id, name, driver, uri, settings }) => {
+  ipcMain.handle('profiles:save', async (_, { id, name, driver, uri, settings }:Profile&Config) => {
     const config = { uri, settings };
     const secret = canStoreSecrets() ? safeStorage.encryptString(JSON.stringify(config)).toString('base64') : undefined;
     const previous = profiles.get(id);
@@ -131,9 +133,9 @@ app.whenReady().then(async () => {
     await saveProfiles();
     await database({ action: 'disconnect', connection: id });
   });
-  ipcMain.handle('database:request', async (_, request) => {
+  ipcMain.handle('database:request', async (_, request:EngineRequest) => {
     if (request.action === 'connect' && !request.uri) {
-      const profile = profiles.get(request.connection);
+      const profile = profiles.get('connection' in request?request.connection:'');
       if (!profile) return { error: 'Connection profile not found.' };
       request.driver = profile.driver;
       const config = readConfig(profile.id);
@@ -142,16 +144,16 @@ app.whenReady().then(async () => {
     }
     if (request.action === 'connect' || request.action === 'test') {
       const result = await database(request);
-      if (request.action === 'connect') result.defaultDB = request.settings?.db;
+      if (request.action === 'connect') result.defaultDB = String(request.settings?.db??"");
       for (const value of [request.uri, request.settings?.password, request.settings?.jumpPassword, request.settings?.passphrase]) {
-        if (result.error && value) result.error = result.error.replaceAll(value, '[redacted]');
+        if (result.error && typeof value==="string" && value) result.error = result.error.replaceAll(value, '[redacted]');
       }
       return result;
     }
     return database(request);
   });
   ipcMain.handle('result:export', async (event, csv) => {
-    const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+    const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender)!,  {
       defaultPath: 'brrr-results.csv', filters: [{ name: 'CSV', extensions: ['csv'] }]
     });
     if (canceled) return false;
@@ -160,11 +162,12 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('window:action', (event, action) => {
     const win = BrowserWindow.fromWebContents(event.sender);
+    if(!win)return;
     if (action === 'minimize') win.minimize();
     if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
     if (action === 'close') win.close();
   });
-  if (process.platform === "darwin") app.dock.setIcon(appIcon);
+  if (process.platform === "darwin") app.dock?.setIcon(appIcon);
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });

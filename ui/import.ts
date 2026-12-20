@@ -1,7 +1,7 @@
 import Papa from 'papaparse';
 
-export function parseCSV(text) {
-  const { data, errors } = Papa.parse(text.replace(/^\uFEFF/, ''), {
+export function parseCSV(text:string) {
+  const { data, errors } = Papa.parse<string[]>(text.replace(/^\uFEFF/, ''), {
     delimiter: ',',
     skipEmptyLines: true,
     preview: 5002,
@@ -17,7 +17,7 @@ export function parseCSV(text) {
   return { headers, rows: data };
 }
 
-export function csvEdits(rows, mapping, nulls) {
+export function csvEdits(rows:string[][], mapping:string[], nulls:boolean) {
   const selected = mapping.filter(Boolean);
   if (!selected.length || new Set(selected).size !== selected.length)
     throw Error('Map at least one column and avoid duplicate targets.');

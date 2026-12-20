@@ -28,17 +28,25 @@ export const types = {
 };
 export const charsets = ['utf8mb4', 'ascii', 'latin1'];
 
-export function schemaStatement(driver, db, change) {
+export interface Column {name:string;type:string;required?:boolean;key?:boolean}
+export type Change={schema?:string;original?:string;name:string}&(
+ {kind:'create'|'add';columns:Column[]}|
+ {kind:'index';columns:string[];unique:boolean}|
+ {kind:'foreign';column:string;reference:string;target:string}|
+ {kind:'column'|'dropColumn';column:string}|
+ {kind:'duplicate';data:boolean}|
+ {kind:'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
+export function schemaStatement(driver:keyof typeof types, db:string, change:Change) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
-  function id(value) {
+  function id(value:unknown) {
     if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/.test(value))
       throw Error('Enter a valid name.');
     if (mysql ? Array.from(value).length > 64 : new TextEncoder().encode(value).length > 63)
       throw Error('Identifier is too long.');
     return quote + value.replaceAll(quote, quote + quote) + quote;
   }
-  const { kind, name, original, columns, schema } = change;
+  const { kind, name, original, schema } = change;
   if (kind === 'database') {
     if (mysql) {
       if (!charsets.includes(name)) throw Error('Select a character set.');
@@ -49,15 +57,15 @@ export function schemaStatement(driver, db, change) {
     return 'ALTER DATABASE ' + id(db) + ' CONNECTION LIMIT ' + name + ';';
   }
   const table = id(mysql ? db : schema) + '.' + id(original ?? name);
-  function definition(c) {
+  function definition(c:Column) {
     if (!types[driver].includes(c.type)) throw Error('Choose a column type.');
     return id(c.name) + ' ' + c.type + (c.required || c.key ? ' NOT NULL' : '');
   }
   switch (kind) {
     case 'create': {
-      if (!columns.length) throw Error('Add a column.');
-      const fields = columns.map(definition);
-      const keys = columns.filter((c) => c.key).map((c) => id(c.name));
+      if (!change.columns.length) throw Error('Add a column.');
+      const fields = change.columns.map(definition);
+      const keys = change.columns.filter((c) => c.key).map((c) => id(c.name));
       if (keys.length) fields.push('PRIMARY KEY (' + keys.join(', ') + ')');
       return 'CREATE TABLE ' + table + ' (\n  ' + fields.join(',\n  ') + '\n);';
     }
@@ -74,7 +82,7 @@ export function schemaStatement(driver, db, change) {
       );
     }
     case 'index':
-      if (!columns?.length) throw Error('Select at least one column.');
+      if (!change.columns?.length) throw Error('Select at least one column.');
       return (
         'CREATE ' +
         (change.unique ? 'UNIQUE ' : '') +
@@ -83,7 +91,7 @@ export function schemaStatement(driver, db, change) {
         ' ON ' +
         table +
         ' (' +
-        columns.map(id).join(', ') +
+        change.columns.map(id).join(', ') +
         ');'
       );
     case 'dropIndex':
@@ -109,7 +117,7 @@ export function schemaStatement(driver, db, change) {
     case 'rename':
       return 'ALTER TABLE ' + table + ' RENAME TO ' + id(name) + ';';
     case 'add':
-      return 'ALTER TABLE ' + table + ' ADD COLUMN ' + definition(columns[0]) + ';';
+      return 'ALTER TABLE ' + table + ' ADD COLUMN ' + definition(change.columns[0]) + ';';
     case 'column':
       return 'ALTER TABLE ' + table + ' RENAME COLUMN ' + id(change.column) + ' TO ' + id(name) + ';';
     default:

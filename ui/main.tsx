@@ -1,0 +1,59 @@
+import '@fontsource-variable/geist/index.css'
+import '@fontsource-variable/geist-mono/index.css'
+import {createRoot} from 'react-dom/client'
+import {useEffect,useState} from 'react'
+import {observer} from 'mobx-react-lite'
+import {app} from './workspace/model'
+import {History,Palette} from './workspace/Commands'
+import {prefs,Preferences,Shortcuts} from './workspace/Preferences'
+import {Diagram} from './workspace/Diagram'
+import {Editor} from './editor/Editor'
+import {Results} from './results/Results'
+import {Compare} from './results/Review'
+import {Explorer,Welcome} from './connections/Explorer'
+import {engines} from './demo'
+import {Icon,Tool} from './Icon'
+import {mac} from './api'
+
+function palette(){
+ if(app.active)app.modal=<Palette t={app.active}/>
+ else document.getElementById('findProfile')?.focus()
+}
+function keys(e:KeyboardEvent){
+ if(app.modal)return
+ if(e.key==='Escape'&&app.active)app.welcome=false
+ const target=e.target
+ if(e.key==='/'&&target instanceof HTMLElement&&!target.isContentEditable&&!target.matches('input,textarea,select')){
+ e.preventDefault();document.getElementById(app.welcome?'findProfile':'search')?.focus();return
+ }
+ if(!(e.ctrlKey||e.metaKey))return
+ const t=app.active
+ switch(e.key.toLowerCase()){
+ case 'k':palette();break
+ case ',':app.modal=<Preferences/>;break
+ case 'h':if(!e.shiftKey)return;app.modal=<History/>;break
+ case 'f':if(app.welcome)document.getElementById('findProfile')?.focus();else if(e.shiftKey)t?.freeze();else return;break
+ case 'd':if(!e.shiftKey||!t)return;app.modal=<Compare t={t}/>;break
+ default:return
+ }
+ e.preventDefault()
+}
+const App=observer(function App(){
+ const [collapsed,set]=useState(false)
+ const t=app.active
+ function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
+ useEffect(()=>{document.addEventListener('keydown',keys);return ()=>document.removeEventListener('keydown',keys)},[])
+ return <div className={'shell'+(collapsed?' collapsed':'')+(mac?' mac':'')+(t?.mongo?' mongo':t?.browser?' browse':'')}>
+ <header className="titlebar"><div className="brand"><button id="home" title="Connections" onClick={()=>app.welcome=true}><img className="brand-mark" src="brrr.png" alt=""/>Brrr</button><Tool id="side" name="panels" title="Toggle sidebar" onClick={()=>set(!collapsed)}/></div>
+ <div className="bar"><Tool id="prevTab" name="left" title="Previous tab" onClick={()=>step(-1)}/><Tool id="nextTab" name="chevron" title="Next tab" onClick={()=>step(1)}/>
+ <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mac?'⌘':'Ctrl'} K</kbd></button>
+ <Tool id="history" name="history" title="Query history" onClick={()=>app.modal=<History/>}/>
+ <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
+ <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
+ <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>
+ <div className="workspace"><Explorer/><main className="main">{t&&<><Editor t={t}/><Results key={t.id} t={t}/></>}</main></div>
+ <footer className="statusbar"><span><i className="online-dot"/><span id="connection-name">{t?.profile.name}</span><span className="connection-badge">{t?.profile.demo?'Demo mode':t?'Connected':'No connection'}</span>{t&&engines[t.profile.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{t?.position}　 UTF-8　{t?.mongo?'MongoDB':'SQL Editor'}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
+ {app.welcome&&<Welcome/>}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
+})
+createRoot(document.getElementById('root')!).render(<App/>)
+void app.init()

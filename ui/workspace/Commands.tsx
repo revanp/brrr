@@ -1,0 +1,51 @@
+import {useEffect,useRef,useState} from 'react'
+import {observer} from 'mobx-react-lite'
+import {app,type Run,type Tab} from './model'
+import {Dialog} from '../Dialog'
+import {Icon} from '../Icon'
+import {message} from '../api'
+import {profileActions,tableActions,invoke,type Action} from '../connections/Explorer'
+import {editConnection} from '../connections/ConnectionForm'
+import {Preferences,Shortcuts} from './Preferences'
+import {Compare} from '../results/Review'
+import {Diagram} from './Diagram'
+
+export const History=observer(function History(){
+ const [search,set]=useState(''),[error,fail]=useState('')
+ const entries=app.history.filter(e=>[e.profile.name,e.database,e.query].join(' ').toLowerCase().includes(search.toLowerCase()))
+ async function open(e:Run){
+ const {profile:p,database:db}=e
+ try{
+ if(!p.objects.has(db))await p.load(db)
+ const o=p.objects.get(db)?.find(x=>x.name===e.item?.name&&x.schema===e.item?.schema)
+ app.close()
+ const t=app.add(p,db,o,e.query)
+ t.operation=e.operation;t.sort=e.sort;t.limit=e.limit
+ }catch(err){fail(message(err))}
+ }
+ return <Dialog title="Query history" kind="query-history"><div className="bar"><input autoFocus value={search} placeholder="Search query, database or connection" onChange={e=>set(e.target.value)}/><button className="button" disabled={!app.history.length} onClick={()=>app.history.splice(0)}>Clear history</button></div>
+ <div className="historyList">{error&&<small className="danger">{error}</small>}{!entries.length&&<small>{app.history.length?'No matches':'Run a query to see it here.'}</small>}
+ {entries.map((e,i)=><section key={i}><div className="bar"><strong>{[e.profile.name,e.database,e.profile.driver==='mongo'&&e.item?.name].filter(Boolean).join(' / ')}</strong>{e.time}</div><pre>{e.query}</pre><div className="bar">{e.status}
+ <button className="button" onClick={()=>navigator.clipboard.writeText(e.query)}>Copy</button>
+ <button className="button" disabled={app.profiles.get(e.profile.id)!==e.profile||!e.profile.connected||!e.profile.databases.includes(e.database)} onClick={()=>open(e)}>Open in new tab</button></div></section>)}</div><div className="bar">Last 100 runs · This session only</div></Dialog>
+})
+
+export const Palette=observer(function Palette({t}:{t:Tab}){
+ const [query,search]=useState(''),[index,set]=useState(0)
+ const list=useRef<HTMLDivElement>(null)
+ const {profile:p,database:db,object:item}=t
+ const entries:Action[]=[
+ ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
+ ...(p.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p,db,x),'table']),
+ ['Connections',()=>app.welcome=true,'database'],['New connection',()=>editConnection(),'plus'],
+ ...tableActions(p,db),...profileActions(p),...(item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
+ ['New query',()=>app.query(),'plus'],['Query history',()=>app.modal=<History/>,'history'],['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
+ ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns'],['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
+ const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
+ useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])
+ function pick(i:number){if(choices[i]){app.close();void invoke(choices[i][1])}}
+ return <Dialog title="Command palette" kind="palette"><div className="bar"><Icon name="search"/><input autoFocus placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
+ if(e.key==='Enter')pick(index)
+ if(choices.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set((index+choices.length+(e.key==='ArrowDown'?1:-1))%choices.length)}
+ }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p.name}</span></div></Dialog>
+})

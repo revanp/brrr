@@ -1,0 +1,148 @@
+import { format } from 'sql-formatter';
+import '@fontsource-variable/inter';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import { EditorState, Compartment } from '@codemirror/state';
+import {
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  drawSelection,
+} from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
+import { sql, PostgreSQL, MySQL } from '@codemirror/lang-sql';
+import { json } from '@codemirror/lang-json';
+
+const dialect = new Compartment();
+const theme = EditorView.theme(
+  {
+    '&': { color: 'var(--text)', fontSize: 'var(--size)' },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.53' },
+    '.cm-content': { padding: '12px 0', caretColor: 'var(--accent)' },
+    '.cm-line': { padding: '0 12px' },
+    '.cm-gutters': {
+      background: 'var(--panel)',
+      color: 'var(--muted)',
+      border: '0',
+      minWidth: '47px',
+      justifyContent: 'end',
+    },
+    '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 14px' },
+    '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--lineFocus)' },
+    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: 'var(--selected) !important' },
+  },
+  { dark: true },
+);
+function extensions(driver:Driver) {
+  return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : PostgreSQL });
+}
+function editorState(tab:Tab,execute:()=>void) {
+  return EditorState.create({
+    doc: tab.text,selection:{anchor:tab.text.length},
+    extensions: [
+      dialect.of(extensions(tab.profile.driver)),
+      theme,
+      history(),
+      lineNumbers(),
+      drawSelection(),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      syntaxHighlighting(
+        HighlightStyle.define([
+          { tag: tags.keyword, color: 'var(--keyword)' },
+          { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
+          { tag: tags.number, color: 'var(--literal)' },
+          { tag: tags.string, color: 'var(--literal)' },
+          { tag: tags.propertyName, color: 'var(--keyword)' },
+          { tag: tags.operator, color: 'var(--text)' },
+        ]),
+      ),
+      keymap.of([
+        {
+          key: 'Mod-Enter',
+          run: () => {
+            execute();
+            return true;
+          },
+        },
+        indentWithTab,
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
+      EditorView.updateListener.of((event) => updatePosition(tab,event.state)),
+    ],
+  });
+}
+import {useLayoutEffect,useRef} from 'react'
+import {observer} from 'mobx-react-lite'
+import type {Driver} from '../../shared/api'
+import {app,type Tab} from '../workspace/model'
+import {Icon,Tool} from '../Icon'
+import {mac,message} from '../api'
+import {run} from './run'
+
+function updatePosition(t:Tab,s:EditorState){
+ const pos=s.selection.main.head,line=s.doc.lineAt(pos)
+ t.position='Ln '+line.number+', Col '+(pos-line.from+1)
+}
+export function download(text:string,name:string){
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([text]));link.download=name;link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+export function documentCommand(tab:Tab,doc?:Record<string,unknown>){
+ const name=tab.object?.name
+ const command=doc?{update:name,updates:[{q:{_id:{$eq:doc._id}},u:doc,multi:false}]}:{insert:name,documents:[{}]}
+ const t=app.add(tab.profile,tab.database,tab.object,JSON.stringify(command,null,2),doc?'Edit document':'Add document')
+ t.operation='command'
+}
+
+const Tabs=observer(function Tabs(){
+ const selected=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
+ return <div className="tabs"><div id="tabs" role="tablist">{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':'file'}/><span>{t.label}{t.draft?' •':''}</span></button>
+ <Tool name="x" title={'Close '+t.label} onClick={()=>{if(t.draft&&!confirm('Discard pending changes?'))return;if(app.tabs.length===1)app.add(t.profile,t.database,t.object);app.remove([t])}}/>
+ </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
+})
+export const Editor=observer(function Editor({t}:{t:Tab}){
+ const host=useRef<HTMLDivElement>(null),view=useRef<EditorView|null>(null),file=useRef<HTMLInputElement>(null)
+ function execute(){
+ const s=view.current!.state,{from,to}=s.selection.main
+ void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
+ }
+ useLayoutEffect(()=>{
+ const v=new EditorView({parent:host.current!,state:t.state??editorState(t,execute)})
+ view.current=v;updatePosition(t,v.state)
+ if(!t.browser&&!t.text)v.focus()
+ return ()=>{t.state=v.state;v.destroy();view.current=null}
+ },[t])
+ const text=()=>view.current!.state.doc.toString()
+ function reformat(){
+ try{
+ const value=t.mongo?JSON.stringify(JSON.parse(text()),null,2):format(text(),{language:t.profile.driver==='mysql'?'mysql':'postgresql',keywordCase:'upper'})
+ view.current!.dispatch({changes:{from:0,to:text().length,insert:value}})
+ }catch(e){app.toast(message(e))}
+ }
+ return <div className="editor-panel"><Tabs/><div className="editor-toolbar">
+ <div className="crumbs"><Icon name="database"/><strong id="database-name">{app.alias(t.profile,t.database)||'Select a database'}</strong><Icon name="chevron"/><span id="schema">{[t.object?.schema,t.browser&&t.object?.name].filter(Boolean).join(' / ')}</span></div>
+ <div className="toolbar-actions">
+ {t.mongo&&<>{t.object&&<button id="newDocument" onClick={()=>documentCommand(t)}>＋ Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
+ <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
+ <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
+ <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
+ <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.query('EXPLAIN '+text(),'Explain')}>Explain</button>
+ <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={execute}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
+ </div></div><div id="editor" ref={host}/>
+ <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
+ if(!e.currentTarget.hasPointerCapture(e.pointerId))return
+ const main=e.currentTarget.closest('main')!
+ main.style.setProperty('--editorHeight',Math.max(160,Math.min(main.clientHeight-176,e.clientY-main.getBoundingClientRect().top))+'px')
+ }} onDoubleClick={e=>e.currentTarget.closest('main')!.style.removeProperty('--editorHeight')}/>
+ {t.mongo&&t.operation==='query'&&<div id="mongoOptions">Sort<input id="sort" placeholder="{}" value={t.sort} onChange={e=>t.sort=e.target.value}/>Limit<input id="limit" type="number" min={1} max={500} value={t.limit} onChange={e=>t.limit=Number(e.target.value)}/></div>}
+ </div>
+})
