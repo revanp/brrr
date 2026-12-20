@@ -23,12 +23,52 @@ export class Connection {
  const items=this.demo?[...demoObjects]:await get('objects',{connection:this.id,database})
  if(this.connected)this.objects.set(database,items)
  }
- async columns(database:string,item:Entity){
+ async columns(database:string,item:Entity):Promise<Result>{
  if(this.demo){
  const d=demoData[item.name]
- return {columns:['column_name','data_type'],rows:d.columns.map((c,i)=>[c,d.types?.[i]??(c.endsWith('id')?'integer':c==='created_at'?'timestamp':'text')])}
+ return {
+ columns:['column_name','data_type','key','nullable','default','extra','collation','comment'],
+ rows:d.columns.map((c,i)=>{
+ const isPK=c==='id'||(i===0&&c.endsWith('_id'))
+ const isFK=!isPK&&c.endsWith('_id')
+ const type=d.types?.[i]??(c.endsWith('id')?'integer':c==='created_at'?'timestamp':'text')
+ return [
+ c,
+ type,
+ isPK?'PK':isFK?'FK':'',
+ isPK||c==='created_at'?'NO':'YES',
+ c==='created_at'?'now()':null,
+ isPK&&type.startsWith('int')?'identity (by default)':'',
+ null,
+ isPK?'Primary key':isFK?'References '+c.slice(0,-3)+'s.id':null,
+ ]
+ })
+ }
  }
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
+ }
+ async indexes(database:string,item:Entity):Promise<Result>{
+ if(this.demo){
+ const d=demoData[item.name]
+ const pk=d.columns.includes('id')?'id':d.columns[0]
+ return {
+ columns:['index_name','definition','kind'],
+ rows:[[item.name+'_pkey',`CREATE UNIQUE INDEX ${item.name}_pkey ON public.${item.name} USING btree (${pk})`,'constraint']]
+ }
+ }
+ return get('indexes',{connection:this.id,database,schema:item.schema,object:item.name})
+ }
+ async foreignKeys(database:string,item:Entity):Promise<Result>{
+ if(this.demo){
+ const d=demoData[item.name]
+ const rows=d.columns.filter((c,i)=>i>0&&c.endsWith('_id')).map(c=>[
+ `${item.name}_${c}_fkey`,
+ `FOREIGN KEY (${c}) REFERENCES public.${c.slice(0,-3)}s(id)`,
+ 'foreign key'
+ ])
+ return {columns:['constraint_name','definition','kind'],rows}
+ }
+ return get('foreignKeys',{connection:this.id,database,schema:item.schema,object:item.name})
  }
 }
 
@@ -37,6 +77,8 @@ export class Tab{
  state?:EditorState
  result?:Result
  structure?:Result
+ indexes?:Result
+ foreignKeys?:Result
  draft?:Result
  checkpoint?:Result
  frozen=''
@@ -53,7 +95,7 @@ export class Tab{
  index=0
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
- makeAutoObservable(this,{state:false,result:observable.ref,structure:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
+ makeAutoObservable(this,{state:false,result:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
  }
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
@@ -81,7 +123,17 @@ export class Tab{
  }
  showStructure(){
  const item=this.object
- if(item)return this.execute(()=>this.profile.columns(this.database,item),'structure')
+ if(!item)return
+ return this.execute(async()=>{
+ const [cols,idx,fks]=await Promise.all([
+ this.profile.columns(this.database,item),
+ this.profile.indexes(this.database,item).catch(()=>({columns:['index_name','definition','kind'],rows:[]})),
+ this.profile.foreignKeys(this.database,item).catch(()=>({columns:['constraint_name','definition','kind'],rows:[]})),
+ ])
+ this.indexes=idx
+ this.foreignKeys=fks
+ return cols
+ },'structure')
  }
  freeze(){
  if(!this.result?.columns?.length)return app.toast('Run a query first.')

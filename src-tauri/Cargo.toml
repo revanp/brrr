@@ -1,0 +1,24 @@
+[package]
+name = "brrr"
+version = "0.1.0"
+description = "A desktop workspace for MySQL, PostgreSQL and MongoDB"
+authors = ["Brrr"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+brrr-engine = { path = "engine", features = ["system-keyring"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["sync"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
