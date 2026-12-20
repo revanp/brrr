@@ -4,9 +4,7 @@
   "description": "A desktop workspace for MySQL, PostgreSQL and MongoDB",
   "author": "Brrr",
   "private": true,
-  "main": "desktop/main.cjs",
   "scripts": {
-    "backend": "bun scripts/build-backend.cjs",
     "start": "cargo tauri dev",
     "dev": "cargo tauri dev",
     "dist": "cargo tauri build",
@@ -20,48 +18,7 @@
     "tauri:test": "cargo test --manifest-path src-tauri/engine/Cargo.toml",
     "tauri:dev": "cargo tauri dev",
     "tauri:build": "cargo tauri build",
-    "electron:start": "bun run ui && bun run backend && electron .",
-    "electron:dist": "bun run typecheck && bun run ui --production && bun run backend && electron-builder --publish never",
     "prepare": "husky"
-  },
-  "build": {
-    "appId": "com.brrr.desktop",
-    "productName": "Brrr",
-    "directories": {
-      "output": "dist"
-    },
-    "files": [
-      "desktop/*.cjs",
-      "ui/index.html",
-      "ui/*.css",
-      "ui/bundle.js",
-      "ui/*.png",
-      "ui/*.woff*"
-    ],
-    "extraResources": [
-      {
-        "from": "bin",
-        "to": "bin"
-      }
-    ],
-    "mac": {
-      "icon": "ui/brrr-macos.png",
-      "target": "dmg",
-      "category": "public.app-category.developer-tools"
-    },
-    "win": {
-      "target": "nsis"
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "category": "Development",
-      "maintainer": "Brrr <desktop@brrr.local>",
-      "icon": "build/icons"
-    },
-    "icon": "ui/brrr.png"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -78,8 +35,6 @@
     "@types/papaparse": "^5.5.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "electron": "^45.8.2",
-    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "husky": "^9.1.7",
     "typescript": "^7.1.2"
@@ -87,7 +42,6 @@
   "homepage": "https://brrr.local",
   "packageManager": "bun@1.4.3",
   "trustedDependencies": [
-    "electron",
     "esbuild"
   ],
   "dependencies": {

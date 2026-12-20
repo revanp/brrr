@@ -17,7 +17,10 @@
   --width: clamp(212px, 18vw, 264px);
   --bg: var(--panel);
   --panel-raised: var(--side);
+  --font: 'Geist Variable', 'Inter Variable', system-ui, -apple-system, sans-serif;
+  --mono: 'Geist Mono Variable', 'IBM Plex Mono', ui-monospace, monospace;
   font: 13px var(--font);
+  -webkit-font-smoothing: antialiased;
   color: var(--text);
   background: var(--panel);
   accent-color: var(--accent);
@@ -103,9 +106,28 @@ svg {
   height: 40px;
 }
 .workspace {
-  display: grid;
-  grid-template-columns: var(--width) minmax(0, 1fr);
+  display: flex;
   min-height: 0;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar {
+  width: var(--width);
+  flex: none;
+  overflow: hidden;
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease, border-color 0.2s ease;
+}
+.sidebar > * {
+  min-width: var(--width);
+}
+.collapsed .sidebar {
+  display: flex !important;
+  width: 0;
+  opacity: 0;
+  border-right-color: transparent;
+  pointer-events: none;
 }
 .sidebar {
   background: var(--side);
@@ -1577,8 +1599,44 @@ summary {
   color: var(--danger);
 }
 
-#connection-dialog>.dialog-title,#shortcuts-dialog>.dialog-title{padding:12px 22px;border-bottom:1px solid var(--line)}
-#connection-form{padding-top:0}
+#connection-dialog{width:min(540px,calc(100vw - 32px));overflow:hidden;border-radius:12px;border:1px solid var(--line);box-shadow:0 20px 50px #0000002e;-webkit-font-smoothing:antialiased}
+#connection-dialog>.dialog-title{margin:0;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+#connection-dialog>.dialog-title h1{margin:0;font-size:14.5px;font-weight:500;letter-spacing:-.01em}
+#connection-dialog>.dialog-title .icon-button{width:28px;height:28px;border-radius:6px;outline:none}
+#connection-dialog>.dialog-title .icon-button:focus{outline:none}
+#connection-dialog>.dialog-title .icon-button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#connection-form{padding:16px 20px 0;display:grid;gap:14px}
+#connection-form #driver-options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}
+#connection-form .driver-card{display:flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--muted);font-size:13px;font-weight:400;transition:border-color .12s,background .12s,color .12s}
+#connection-form .driver-card:hover{color:var(--text);background:var(--side)}
+#connection-form .driver-card[aria-pressed='true']{background:var(--selected);border-color:var(--accent);color:var(--text);font-weight:500}
+#connection-form .driver-card svg{width:17px;height:17px}
+#connection-form .driver-icon.postgres{color:#336791}
+#connection-form .driver-icon.mysql{color:#00758f}
+#connection-form .driver-icon.mongo{color:#13aa52}
+#connection-form #config-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin:0;padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--side)}
+#connection-form #config-nav button{height:30px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--muted);font-size:12px;font-weight:400}
+#connection-form #config-nav button:hover{color:var(--text)}
+#connection-form #config-nav [aria-pressed='true']{background:var(--panel);color:var(--text);font-weight:500;box-shadow:0 1px 2px #0000001a}
+#connection-form .mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:3px;border:1px solid var(--line);border-radius:7px;background:var(--side);width:100%}
+#connection-form .mode-switch button{height:28px;padding:0 10px;border-radius:5px;font-size:12px;color:var(--muted);font-weight:400}
+#connection-form .mode-switch button.active{background:var(--panel);color:var(--text);font-weight:500;box-shadow:0 1px 2px #0000001a}
+#connection-form section,#connection-form fieldset{display:grid;gap:12px;margin:0;padding:0;border:0}
+#connection-form label{gap:5px;font-size:12px;font-weight:500;color:var(--muted)}
+#connection-form input:not([type='checkbox']):not([type='radio']),#connection-form select{width:100%;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font-size:13px;font-weight:400;box-sizing:border-box}
+#connection-form input[type='number']{-moz-appearance:textfield;appearance:textfield}
+#connection-form input[type='number']::-webkit-inner-spin-button,#connection-form input[type='number']::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#connection-form input:not([type='checkbox']):not([type='radio']):focus,#connection-form select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 18%,transparent)}
+#connection-form small{font-size:11px;color:var(--faint);line-height:1.4}
+#connection-form .toggle{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--side);color:var(--text);font-weight:400}
+#connection-form #form-feedback{margin:0;min-height:16px;font-size:12px;font-weight:400;color:var(--muted)}
+#connection-form #form-feedback:empty{display:none}
+#connection-form #form-feedback[data-tone='ok']{color:#16a34a}
+#connection-form #form-feedback[data-tone='err']{color:var(--danger)}
+#connection-form .dialog-actions{margin:2px -20px 0;padding:12px 20px;border-top:1px solid var(--line);background:var(--side);display:flex;align-items:center;gap:8px}
+#connection-form .dialog-actions .button{height:34px;padding:0 14px;font-size:12.5px;font-weight:500;border-radius:7px}
+#connection-form .dialog-actions #test{margin-right:auto}
+#shortcuts-dialog>.dialog-title{padding:12px 22px;border-bottom:1px solid var(--line)}
 #sheet.palette input{width:100%}
 .structure-view {
   display: flex;
@@ -1606,4 +1664,83 @@ summary {
   padding: 8px 14px 12px;
   color: var(--faint);
   font-size: 12px;
+}
+.driver-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.driver-icon.postgres,
+.current .driver-icon.postgres svg {
+  color: #336791;
+}
+.driver-icon.mysql,
+.current .driver-icon.mysql svg {
+  color: #00758f;
+}
+.driver-icon.mongo,
+.current .driver-icon.mongo svg {
+  color: #13aa52;
+}
+.dark .driver-icon.postgres,
+.dark .current .driver-icon.postgres svg {
+  color: #60a5fa;
+}
+.dark .driver-icon.mysql,
+.dark .current .driver-icon.mysql svg {
+  color: #38bdf8;
+}
+.dark .driver-icon.mongo,
+.dark .current .driver-icon.mongo svg {
+  color: #4ade80;
+}
+.tree-profile.driver-postgres.current {
+  background: color-mix(in srgb, #336791 12%, transparent);
+}
+.tree-profile.driver-mysql.current {
+  background: color-mix(in srgb, #00758f 12%, transparent);
+}
+.tree-profile.driver-mongo.current {
+  background: color-mix(in srgb, #13aa52 12%, transparent);
+}
+.dark .tree-profile.driver-postgres.current {
+  background: color-mix(in srgb, #60a5fa 18%, transparent);
+}
+.dark .tree-profile.driver-mysql.current {
+  background: color-mix(in srgb, #38bdf8 18%, transparent);
+}
+.dark .tree-profile.driver-mongo.current {
+  background: color-mix(in srgb, #4ade80 18%, transparent);
+}
+.tree-profile.current > .tree-row {
+  background: transparent;
+}
+.tree-profile.current .tree-caret svg,
+.tree-profile.current > .icon-button svg {
+  color: var(--muted);
+}
+.tree-caret {
+  display: inline-flex;
+  align-items: center;
+}
+.tree-caret svg {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: rotate(0deg);
+}
+.tree-caret.open svg {
+  transform: rotate(90deg);
+}
+.tree-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+}
+.tree-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.tree-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
 }
