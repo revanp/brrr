@@ -5,8 +5,6 @@ bin/
 dist/
 ui/bundle.*
 ui/*.woff*
-desktop/main.cjs
-desktop/preload.cjs
 src-tauri/target/
 src-tauri/engine/target/
 src-tauri/gen/
