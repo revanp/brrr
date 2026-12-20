@@ -22,6 +22,9 @@ import (
 const rowLimit = 500
 
 type request struct {
+	Edits                                                            []rowEdit
+	Sort                                                             string
+	Limit                                                            int
 	Settings                                                         settings
 	ID                                                               int
 	Action, Driver, URI, Connection, Query, Database, Schema, Object string
@@ -168,6 +171,17 @@ func (s *server) handle(ctx context.Context, req request) (any, error) {
 			names = append(names, name)
 		}
 		return names, rows.Err()
+	case "indexes", "foreignKeys", "plan", "apply", "diagram":
+		if conn.mongo != nil {
+			return nil, fmt.Errorf("SQL connection required")
+		}
+		if req.Action == "indexes" || req.Action == "foreignKeys" {
+			return conn.tableMetadata(ctx, req)
+		}
+		if req.Action == "diagram" {
+			return conn.diagram(ctx, req)
+		}
+		return conn.editRows(ctx, req)
 	case "objects":
 		return conn.objects(ctx, req.Database)
 	case "preview":
@@ -347,13 +361,25 @@ func (c *connection) documents(ctx context.Context, req request, filter bson.D) 
 	if req.Database == "" || req.Object == "" {
 		return out, fmt.Errorf("select a MongoDB collection first")
 	}
-	cursor, err := c.mongo.Database(req.Database).Collection(req.Object).Find(ctx, filter, options.Find().SetLimit(rowLimit+1).SetSkip(int64(req.Offset)))
+	limit := req.Limit
+	if limit <= 0 || limit > rowLimit {
+		limit = rowLimit
+	}
+	opts := options.Find().SetLimit(int64(limit + 1)).SetSkip(int64(req.Offset))
+	if req.Sort != "" {
+		var sort bson.D
+		if err := bson.UnmarshalExtJSON([]byte(req.Sort), false, &sort); err != nil {
+			return out, err
+		}
+		opts.SetSort(sort)
+	}
+	cursor, err := c.mongo.Database(req.Database).Collection(req.Object).Find(ctx, filter, opts)
 	if err != nil {
 		return out, err
 	}
 	defer cursor.Close(ctx)
 	for cursor.Next(ctx) {
-		if len(out.Rows) >= rowLimit {
+		if len(out.Rows) >= limit {
 			out.More = true
 			break
 		}

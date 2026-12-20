@@ -31,6 +31,7 @@
       }
     ],
     "mac": {
+      "icon": "ui/brrr-macos.png",
       "target": "dmg",
       "category": "public.app-category.developer-tools"
     },
@@ -67,5 +68,11 @@
   "trustedDependencies": [
     "electron",
     "esbuild"
-  ]
+  ],
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "papaparse": "^5.7.2",
+    "sql-formatter": "^15.10.1"
+  }
 }

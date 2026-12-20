@@ -65,7 +65,7 @@ function canStoreSecrets() {
     (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 }
 
-const appIcon = path.join(__dirname, "../ui/brrr.png");
+const appIcon = path.join(__dirname, "../ui", process.platform === "darwin" ? "brrr-macos.png" : "brrr.png");
 
 function createWindow() {
   const mac = process.platform === 'darwin';
