@@ -86,8 +86,11 @@ impl Server {
                     .acquire()
                     .await
                     .map_err(|_| "connection closed".to_string())?;
-                let mut cfg = base_config.clone();
-                if req.action != "databases" && !req.database.is_empty() && req.database != *default_db {
+                let mut cfg = (**base_config).clone();
+                if req.action != "databases"
+                    && !req.database.is_empty()
+                    && req.database != *default_db
+                {
                     cfg.dbname(&req.database);
                 }
                 let client = connect_pg(&cfg, tls.as_ref()).await?;
@@ -302,7 +305,10 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
 }
 
 async fn pg_simple_query(client: &PgClient, query: &str) -> Result<QueryResult, String> {
-    let messages = client.simple_query(query).await.map_err(|e| e.to_string())?;
+    let messages = client
+        .simple_query(query)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = QueryResult::empty(Vec::new());
     let mut last_affected = None;
     for msg in messages {
@@ -344,7 +350,11 @@ fn pg_rows_to_result(rows: &[PgRow]) -> QueryResult {
     let Some(first) = rows.first() else {
         return QueryResult::empty(Vec::new());
     };
-    let columns: Vec<String> = first.columns().iter().map(|c| c.name().to_string()).collect();
+    let columns: Vec<String> = first
+        .columns()
+        .iter()
+        .map(|c| c.name().to_string())
+        .collect();
     let mut out = QueryResult::empty(columns);
     for (idx, row) in rows.iter().enumerate() {
         if idx >= ROW_LIMIT {
@@ -354,26 +364,26 @@ fn pg_rows_to_result(rows: &[PgRow]) -> QueryResult {
         let values = (0..row.len())
             .map(|i| {
                 let col_type = row.columns()[i].type_();
-                match col_type {
-                    &Type::BOOL => row
+                match *col_type {
+                    Type::BOOL => row
                         .try_get::<_, Option<bool>>(i)
                         .ok()
                         .flatten()
                         .map(Value::Bool)
                         .unwrap_or(Value::Null),
-                    &Type::INT2 => row
+                    Type::INT2 => row
                         .try_get::<_, Option<i16>>(i)
                         .ok()
                         .flatten()
                         .map(|v| Value::String(v.to_string()))
                         .unwrap_or(Value::Null),
-                    &Type::INT4 => row
+                    Type::INT4 => row
                         .try_get::<_, Option<i32>>(i)
                         .ok()
                         .flatten()
                         .map(|v| Value::String(v.to_string()))
                         .unwrap_or(Value::Null),
-                    &Type::INT8 => row
+                    Type::INT8 => row
                         .try_get::<_, Option<i64>>(i)
                         .ok()
                         .flatten()
@@ -495,7 +505,10 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
             let tuples = rows
                 .into_iter()
                 .map(|r| {
-                    let reference = r.get_opt::<Option<String>, _>(3).and_then(|res| res.ok()).flatten();
+                    let reference = r
+                        .get_opt::<Option<String>, _>(3)
+                        .and_then(|res| res.ok())
+                        .flatten();
                     (
                         mysql_string(&r, 0),
                         mysql_string(&r, 1),
@@ -609,7 +622,9 @@ fn mysql_value_to_json(value: MysqlValue) -> Value {
         MysqlValue::Double(d) => Value::String(d.to_string()),
         MysqlValue::Date(y, m, d, h, min, s, us) => {
             if us > 0 {
-                Value::String(format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}.{us:06}"))
+                Value::String(format!(
+                    "{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}.{us:06}"
+                ))
             } else {
                 Value::String(format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}"))
             }

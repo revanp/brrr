@@ -9,13 +9,15 @@ import {observer} from 'mobx-react-lite'
 
 export function Review({t}:{t:Tab}){
  const [changes]=useState(()=>edits(t.result!,t.draft!))
- const [checked,check]=useState(false),[busy,setBusy]=useState(false),[error,fail]=useState(''),[sql,setSQL]=useState('')
  const demo=t.profile.demo
+ const missingValues=changes.some(e=>!Object.keys(e.values).length)
+ const [checked,check]=useState(false),[busy,setBusy]=useState(false)
+ const [error,fail]=useState(missingValues?'Enter at least one value per new row.':'')
+ const [sql,setSQL]=useState(demo&&!missingValues?'Sample data only · No database writes.':'')
  useEffect(()=>{
- if(changes.some(e=>!Object.keys(e.values).length)){fail('Enter at least one value per new row.');return}
- if(demo)setSQL('Sample data only · No database writes.')
- else get('plan',{...t.scope,edits:changes}).then(setSQL).catch(e=>fail(message(e)))
- },[t,demo,changes])
+ if(missingValues||demo)return
+ get('plan',{...t.scope,edits:changes}).then(setSQL).catch(e=>fail(message(e)))
+ },[t,demo,changes,missingValues])
  async function commit(){
  setBusy(true)
  try{

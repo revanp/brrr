@@ -120,7 +120,12 @@ impl SshTunnel {
                 let rhost = remote_host.clone();
                 tokio::spawn(async move {
                     let Ok(channel) = sess
-                        .channel_open_direct_tcpip(rhost, target_port as u32, "127.0.0.1", peer.port() as u32)
+                        .channel_open_direct_tcpip(
+                            rhost,
+                            target_port as u32,
+                            "127.0.0.1",
+                            peer.port() as u32,
+                        )
                         .await
                     else {
                         return;

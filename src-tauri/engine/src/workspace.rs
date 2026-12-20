@@ -102,7 +102,9 @@ pub fn plan_edit(
     Ok(PlannedStatement { query, args })
 }
 
-pub fn build_diagram(rows: Vec<(String, String, String, Option<String>)>) -> Vec<(String, Vec<[String; 3]>)> {
+pub fn build_diagram(
+    rows: Vec<(String, String, String, Option<String>)>,
+) -> Vec<(String, Vec<[String; 3]>)> {
     let mut data: Vec<(String, Vec<[String; 3]>)> = Vec::new();
     for (table, col, typ, reference) in rows {
         let entry = [col, typ, reference.unwrap_or_default()];

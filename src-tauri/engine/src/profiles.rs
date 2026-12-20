@@ -74,8 +74,8 @@ impl ProfileStore {
         let mut profiles = BTreeMap::new();
         match std::fs::read_to_string(&path) {
             Ok(raw) => {
-                let items: Vec<StoredProfile> =
-                    serde_json::from_str(&raw).map_err(|e| format!("Could not load Brrr connections: {e}"))?;
+                let items: Vec<StoredProfile> = serde_json::from_str(&raw)
+                    .map_err(|e| format!("Could not load Brrr connections: {e}"))?;
                 for item in items {
                     profiles.insert(item.id.clone(), item);
                 }
@@ -173,7 +173,11 @@ impl ProfileStore {
     }
 }
 
-pub fn redact_secrets(message: &str, uri: &str, settings: Option<&serde_json::Map<String, serde_json::Value>>) -> String {
+pub fn redact_secrets(
+    message: &str,
+    uri: &str,
+    settings: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> String {
     let mut out = message.to_string();
     if !uri.is_empty() {
         out = out.replace(uri, "[redacted]");

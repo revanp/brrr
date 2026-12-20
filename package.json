@@ -13,8 +13,9 @@
     "predev": "bun run ui",
     "predist": "bun run typecheck && bun run ui --production",
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint ui shared tests scripts",
     "test": "bun test --timeout 30000",
-    "check": "bun run typecheck && bun run test && bun run tauri:test && bun run ui --production",
+    "check": "bun run lint && bun run typecheck && bun run test && bun run tauri:test && bun run ui --production",
     "tauri:test": "cargo test --manifest-path src-tauri/engine/Cargo.toml",
     "tauri:dev": "cargo tauri dev",
     "tauri:build": "cargo tauri build",
@@ -37,6 +38,7 @@
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "husky": "^9.1.7",
+    "oxlint": "^1.98.0",
     "typescript": "^7.1.2"
   },
   "homepage": "https://brrr.local",

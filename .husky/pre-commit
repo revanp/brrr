@@ -1,1 +1,1 @@
-bun run typecheck && bun run test && bun run tauri:test
+bun run lint && bun run typecheck && bun run test && cargo fmt --manifest-path src-tauri/engine/Cargo.toml -- --check && bun run tauri:test

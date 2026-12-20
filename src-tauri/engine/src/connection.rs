@@ -17,7 +17,7 @@ use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub enum Connection {
     Postgres {
-        base_config: PgConfig,
+        base_config: Box<PgConfig>,
         tls: Option<Arc<ClientConfig>>,
         slots: Arc<Semaphore>,
         default_db: String,
@@ -87,16 +87,20 @@ pub fn build_rustls_config(settings: &Settings) -> Result<Option<Arc<ClientConfi
             return Err("CA file must contain PEM certificates".to_string());
         }
         for cert in certs {
-            roots.add(cert).map_err(|e| format!("Invalid CA certificate: {e}"))?;
+            roots
+                .add(cert)
+                .map_err(|e| format!("Invalid CA certificate: {e}"))?;
         }
     } else {
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     }
 
-    let builder = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|e| format!("Failed to initialize TLS: {e}"))?
-        .with_root_certificates(roots);
+    let builder = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|e| format!("Failed to initialize TLS: {e}"))?
+    .with_root_certificates(roots);
     let config = if !settings.cert.is_empty() || !settings.cert_key.is_empty() {
         let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(&settings.cert)
             .map_err(|e| format!("Failed to read TLS client cert: {e}"))?
@@ -120,10 +124,7 @@ pub async fn connect_pg(
 ) -> Result<PgClient, String> {
     if let Some(tls_cfg) = tls {
         let connector = MakeRustlsConnect::new(tls_cfg.as_ref().clone());
-        let (client, conn) = config
-            .connect(connector)
-            .await
-            .map_err(|e| e.to_string())?;
+        let (client, conn) = config.connect(connector).await.map_err(|e| e.to_string())?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
@@ -209,7 +210,7 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 .map_err(|e| e.to_string())?;
 
             Ok(Connection::Postgres {
-                base_config: config,
+                base_config: Box::new(config),
                 tls,
                 slots: Arc::new(Semaphore::new(pool_size)),
                 default_db,
@@ -322,7 +323,9 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
 
             let tunnel = if settings.ssh {
                 let (target_host, target_port) = match opts.hosts.first() {
-                    Some(ServerAddress::Tcp { host, port }) => (host.clone(), port.unwrap_or(27017)),
+                    Some(ServerAddress::Tcp { host, port }) => {
+                        (host.clone(), port.unwrap_or(27017))
+                    }
                     _ => {
                         let p = settings.port.parse().unwrap_or(27017);
                         (trim_brackets(&settings.host).to_string(), p)
