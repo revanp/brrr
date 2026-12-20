@@ -15,7 +15,8 @@
     "predist": "bun run typecheck && bun run ui --production",
     "typecheck": "tsc --noEmit",
     "test": "bun test --timeout 30000",
-    "check": "bun run typecheck && bun run test && go test ./... && bun run backend && bun run ui --production"
+    "check": "bun run typecheck && bun run test && go test ./... && bun run backend && bun run ui --production",
+    "prepare": "husky"
   },
   "build": {
     "appId": "com.brrr.desktop",
@@ -74,6 +75,7 @@
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "husky": "^9.1.7",
     "typescript": "^7.1.2"
   },
   "homepage": "https://brrr.local",
