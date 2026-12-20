@@ -4,6 +4,18 @@ Brrr is a desktop database client for **PostgreSQL, MySQL, and MongoDB** on macO
 
 ![Brrr showing the Studio Demo explorer, SQL editor, and customer results](docs/workspace.png)
 
+## Install
+
+Download a prebuilt installer from [GitHub Releases](https://github.com/revanp/brrr/releases) (stable `v*` releases or the rolling `nightly` prerelease from `main`):
+
+| Platform | Package |
+| --- | --- |
+| macOS (Apple Silicon / Intel) | DMG (`macos-arm64`, `macos-x64`) |
+| Windows (x64) | NSIS installer (`.exe`) and `.msi` |
+| Linux (x64) | `.deb`, `.rpm`, and `.AppImage` |
+
+Prefer building from source? See [Run locally](#run-locally) and [Build installers](#build-installers).
+
 ## Run locally
 
 Use Bun 1.4.3, Node.js 24, Rust (stable via `rustup`), and the Tauri v2 CLI (`cargo install tauri-cli --version "^2" --locked`).
@@ -100,3 +112,23 @@ To build all platforms, run [CI](.github/workflows/ci.yml) manually in GitHub Ac
 - [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
 - [src-tauri/src/main.rs](src-tauri/src/main.rs) is the Tauri v2 desktop shell exposing IPC commands for queries, profiles, native dialogs, CSV export, and window actions.
 - [ui/](ui/) contains the React workspace, unified 4-level Explorer tree, and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.
+
+## Contributing
+
+Contributions are welcome. Before opening a pull request:
+
+1. Fork the repository and create a branch from `main`.
+2. Follow the setup in [Run locally](#run-locally) to install dependencies (`bun install --frozen-lockfile`).
+3. Make focused changes and add or update tests for the behavior you touch.
+4. Run the checks that CI expects:
+
+   ```sh
+   bun run check
+   cargo fmt --manifest-path src-tauri/engine/Cargo.toml -- --check
+   cargo clippy --manifest-path src-tauri/engine/Cargo.toml --all-targets -- -D warnings
+   cargo check --manifest-path src-tauri/Cargo.toml
+   ```
+
+   A Husky pre-commit hook also runs `lint`, `typecheck`, `test`, `cargo fmt --check`, and `tauri:test` automatically when you commit.
+5. If you changed UI or connection flows, verify manually with `bun run start`.
+6. Open a pull request against `main` and fill out the [PR template](.github/pull_request_template.md).

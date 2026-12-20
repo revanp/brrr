@@ -4,5 +4,5 @@
   "jsx":"react-jsx","strict":true,"noEmit":true,"skipLibCheck":true,"types":["node","bun"],"verbatimModuleSyntax":true,
   "noUnusedLocals":true,"noUnusedParameters":true
  },
- "include":["ui","shared","desktop","tests"]
+ "include":["ui","shared","tests"]
 }
