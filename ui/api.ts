@@ -1,6 +1,9 @@
-import type {Bridge,Config,Op,Operations,Profile,Reply,Request} from '../shared/api'
+import type {Bridge,Config,Op,Operations,Profile,Reply,Request,UpdateInfo,UpdateProgress} from '../shared/api'
 
-type TauriInternals={invoke:<T>(cmd:string,args?:Record<string,unknown>)=>Promise<T>}
+type TauriInternals={
+ invoke:<T>(cmd:string,args?:Record<string,unknown>)=>Promise<T>
+ transformCallback?:(callback:(payload:unknown)=>void,once?:boolean)=>number
+}
 const tauri=(window as unknown as {__TAURI_INTERNALS__?:TauriInternals}).__TAURI_INTERNALS__
 
 function detectPlatform(){
@@ -9,6 +12,21 @@ function detectPlatform(){
  if(ua.includes('mac'))return 'darwin'
  if(ua.includes('win'))return 'win32'
  return 'linux'
+}
+
+function listenEvent<T>(internals:TauriInternals,event:string,handler:(payload:T)=>void):Promise<()=>void>{
+ if(!internals.transformCallback)return Promise.resolve(()=>{})
+ const callbackId=internals.transformCallback((raw)=>{
+  const payload=(raw as {payload?:T})?.payload
+  if(payload!==undefined)handler(payload)
+ })
+ return internals.invoke<number>('plugin:event|listen',{
+  event,
+  target:{kind:'Any'},
+  handler:callbackId,
+ }).then((eventId)=>()=>{
+  void internals.invoke('plugin:event|unlisten',{event,eventId})
+ }).catch(()=>()=>{})
 }
 
 function createTauriBridge(internals:TauriInternals):Bridge{
@@ -21,6 +39,10 @@ function createTauriBridge(internals:TauriInternals):Bridge{
   remove:(id:string)=>internals.invoke<void>('profiles_remove',{id}),
   export:(csv:string)=>internals.invoke<boolean>('export_csv',{csv}),
   window:(action:'minimize'|'maximize'|'close')=>internals.invoke<void>('window_action',{action}),
+  appVersion:()=>internals.invoke<string>('app_version'),
+  checkUpdate:()=>internals.invoke<UpdateInfo|null>('check_update'),
+  installUpdate:()=>internals.invoke<void>('install_update'),
+  onUpdateProgress:(handler:(progress:UpdateProgress)=>void)=>listenEvent(internals,'update-progress',handler),
   platform:detectPlatform(),
  }
 }
