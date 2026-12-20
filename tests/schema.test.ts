@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { schemaStatement } from '../ui/schema';
+import { schemaStatement, type Change } from '../ui/schema';
 
 test('PostgreSQL creates a quoted table with a composite key', () => {
   expect(
@@ -27,6 +27,7 @@ test('invalid settings and unsupported column types are rejected', () => {
   expect(() =>
     schemaStatement('postgres', 'db', {
       kind: 'add',
+      name: 'items',
       original: 'items',
       schema: 'public',
       columns: [{ name: 'price', type: 'unknown' }],
@@ -34,11 +35,13 @@ test('invalid settings and unsupported column types are rejected', () => {
   ).toThrow();
 });
 test('table maintenance scopes names and never adds a cascading drop', () => {
-  const pg = (c) => schemaStatement('postgres', 'db', { schema: 'app', original: 'notes', ...c });
-  const my = (c) => schemaStatement('mysql', 'db', { original: 'notes', ...c });
-  expect(pg({ kind: 'drop' })).toBe('DROP TABLE "app"."notes";');
-  expect(pg({ kind: 'dropColumn', column: 'a"b' })).toBe('ALTER TABLE "app"."notes" DROP COLUMN "a""b";');
-  expect(my({ kind: 'duplicate', name: 'copy' })).toBe('CREATE TABLE `db`.`copy` LIKE `db`.`notes`;');
+  const pg = (change: Change) => schemaStatement('postgres', 'db', { schema: 'app', original: 'notes', ...change });
+  const my = (change: Change) => schemaStatement('mysql', 'db', { original: 'notes', ...change });
+  expect(pg({ kind: 'drop', name: 'notes' })).toBe('DROP TABLE "app"."notes";');
+  expect(pg({ kind: 'dropColumn', name: 'notes', column: 'a"b' })).toBe(
+    'ALTER TABLE "app"."notes" DROP COLUMN "a""b";',
+  );
+  expect(my({ kind: 'duplicate', name: 'copy', data: false })).toBe('CREATE TABLE `db`.`copy` LIKE `db`.`notes`;');
   expect(pg({ kind: 'duplicate', name: 'copy', data: true })).toBe(
     'CREATE TABLE "app"."copy" AS SELECT * FROM "app"."notes";',
   );
