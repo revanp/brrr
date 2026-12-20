@@ -8,6 +8,7 @@
   "scripts": {
     "backend": "bun scripts/build-backend.cjs",
     "start": "bun run backend && electron .",
+    "dev": "bun run start",
     "dist": "bun run backend && electron-builder --publish never",
     "ui": "esbuild ui/app.js --bundle --outfile=ui/bundle.js --loader:.woff2=file --loader:.woff=file",
     "prestart": "bun run ui",

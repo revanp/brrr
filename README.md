@@ -13,6 +13,8 @@ bun install --frozen-lockfile
 bun run start
 ```
 
+`bun run dev` is an alias for `bun run start`. Both compile the Go backend before launching Electron. Check `go version` in the same terminal if the backend build fails.
+
 Brrr opens **Studio Demo** with sample customer data. Try **Run query**, switch to **Structure**, or select **orders** in the sidebar. The demo uses fixed results. Connect a database to run your own queries.
 
 ## Connect a database
