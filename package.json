@@ -19,6 +19,7 @@
     "tauri:test": "cargo test --manifest-path src-tauri/engine/Cargo.toml",
     "tauri:dev": "cargo tauri dev",
     "tauri:build": "cargo tauri build",
+    "bump": "node scripts/version.cjs",
     "prepare": "husky"
   },
   "devDependencies": {
