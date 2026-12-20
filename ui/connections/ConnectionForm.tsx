@@ -4,7 +4,7 @@ import {Dialog} from '../Dialog'
 import {Connection,app} from '../workspace/model'
 import {api,message,get} from '../api'
 import {engines} from '../demo'
-import {Tool} from '../Icon'
+import {Icon,Tool} from '../Icon'
 
 const ports={postgres:'5432',mysql:'3306',mongo:'27017'}
 export function connect(p:Connection){return app.connect(p,()=>void editConnection(p,true))}
@@ -32,7 +32,7 @@ function ConnectionForm({profile:p,config}:{profile?:Connection;config?:Config})
  const name=String(data.get('name')).trim()
  if(!name)return say('Enter a connection name.')
  if(p?.demo){p.profile.name=name;app.close();return}
- if(!api)return say('Open Brrr in Electron.')
+ if(!api)return say('Open Brrr in the desktop app.')
  const uri=String(data.get('uri')??'').trim()
  data.delete('uri');data.delete('name');data.delete('mode')
  const settings={...Object.fromEntries(Array.from(data,([k,v])=>[k,String(v)])),ssh,timeout:Number(data.get('timeout')),pool:Number(data.get('pool'))}
@@ -58,13 +58,13 @@ function ConnectionForm({profile:p,config}:{profile?:Connection;config?:Config})
  }
  return <Dialog id="connection-dialog" title={p?'Edit connection':'New connection'} busy={busy}>
  <form id="connection-form" ref={form} onInvalid={e=>go((e.target as HTMLElement).closest('section')?.dataset.panel??'general')} onSubmit={e=>{e.preventDefault();void submit(true)}}>
- {!p?.demo&&<><div id="driver-options">{(Object.keys(engines) as Driver[]).map(d=><button type="button" key={d} className="button" aria-pressed={d===driver} onClick={()=>{const port=form.current!.port;if(port.value===ports[driver])port.value=ports[d];choose(d)}}>{engines[d].name}</button>)}</div>
+ {!p?.demo&&<><div id="driver-options">{(Object.keys(engines) as Driver[]).map(d=><button type="button" key={d} className="driver-card" aria-pressed={d===driver} onClick={()=>{const port=form.current!.port;if(port.value===ports[driver])port.value=ports[d];choose(d)}}><Icon name={d} className={'driver-icon '+d}/><span>{engines[d].name}</span></button>)}</div>
  <nav id="config-nav">{Object.entries({general:'General',ssh:'SSH tunnel',tls:'SSL / TLS',advanced:'Advanced'}).map(([id,title])=><button key={id} type="button" data-page={id} aria-pressed={id===page} onClick={()=>go(id)}>{title}</button>)}</nav></>}
  <section data-panel="general" hidden={page!=='general'}>{field('name','Connection name',true,p?.name)}
- {!p?.demo&&<><div className="mode-switch"><label><input type="radio" name="mode" value="fields" checked={!uri} onChange={()=>setUri(false)}/>Host & credentials</label><label><input type="radio" name="mode" value="string" checked={uri} onChange={()=>setUri(true)}/>Connection string</label></div>
+ {!p?.demo&&<><div className="mode-switch" role="tablist"><button type="button" className={!uri?'active':''} onClick={()=>setUri(false)}>Host &amp; credentials</button><button type="button" className={uri?'active':''} onClick={()=>setUri(true)}>Connection string</button></div>
  <fieldset hidden={uri} disabled={uri}><div className="pair address">{field('host','Host',true,'localhost')}{field('port','Port',true,ports[driver],'number')}</div>
  <div className="pair">{field('user','Username')}{field('password','Password',false,'','password')}</div>
- <div className="pair">{field('db','Database')}{driver==='mongo'&&field('authSource','Authentication database')}</div></fieldset>
+ <div className={driver==='mongo'?'pair':''}>{field('db','Database')}{driver==='mongo'&&field('authSource','Authentication database')}</div></fieldset>
  <fieldset hidden={!uri} disabled={!uri}>{field('uri','Connection string',true,config?.uri)}<small>{engines[driver].sample}</small></fieldset></>}</section>
  {!p?.demo&&<>
  <section data-panel="ssh" hidden={page!=='ssh'}><label className="toggle"><input name="ssh" type="checkbox" checked={ssh} onChange={e=>setSSH(e.target.checked)}/>Connect through SSH</label>
@@ -75,7 +75,7 @@ function ConnectionForm({profile:p,config}:{profile?:Connection;config?:Config})
  <section data-panel="tls" hidden={page!=='tls'}><label>Transport security<select name="tlsMode" value={tls?'verify':'default'} onChange={e=>setTLS(e.target.value==='verify')}><option value="default">Use driver or connection string settings</option><option value="verify">Require TLS and verify server identity</option></select></label>
  <fieldset hidden={!tls} disabled={!tls}>{field('ca','CA certificate')}{field('serverName','Server name')}{field('cert','Client certificate')}{field('certKey','Client private key')}</fieldset></section>
  <section data-panel="advanced" hidden={page!=='advanced'}><div className="pair">{field('timeout','Timeout (seconds)',true,'10','number')}{field('pool','Max connections',true,'4','number')}</div></section></>}
- <div id="form-feedback" role="status">{feedback}</div><div className="dialog-actions">
+ <div id="form-feedback" data-tone={feedback==='Connection successful'?'ok':feedback==='Connecting…'?'busy':feedback?'err':undefined} role="status">{feedback}</div><div className="dialog-actions">
  {p&&!p.demo&&<button type="button" className="button danger" id="remove" disabled={busy} onClick={remove}>Remove</button>}
  {!p?.demo&&<button type="button" id="test" className="button" disabled={busy} onClick={()=>submit(false)}>Test connection</button>}
  <button className="button primary" id="save" disabled={busy}>{p?.demo?'Save':'Save & connect'}</button></div>

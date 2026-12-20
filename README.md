@@ -6,14 +6,22 @@ Brrr is a desktop database client for **PostgreSQL, MySQL, and MongoDB** on macO
 
 ## Run locally
 
-Use Bun 1.4.3, Node.js 24 (for Electron tooling), and Go 1.23 or newer. From the repository root, run
+Use Bun 1.4.3, Node.js 24, Rust (stable via `rustup`), and the Tauri v2 CLI (`cargo install tauri-cli --version "^2" --locked`).
+
+On Debian/Ubuntu/Pop!_OS 24.04, install the WebKitGTK and system dependencies first:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libdbus-1-dev libssl-dev
+```
+
+From the repository root, run:
 
 ```sh
 bun install --frozen-lockfile
 bun run start
 ```
 
-`bun run dev` is an alias for `bun run start`. Both compile the Go backend before launching Electron. Check `go version` in the same terminal if the backend build fails.
+`bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `cargo tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
 Brrr opens **Studio Demo** with sample customer data. Try **Run**, switch to **Structure**, or select **orders** in the sidebar. The demo uses fixed results. Connect a database to run your own queries.
 
@@ -46,14 +54,14 @@ Open the table menu or search the command palette. These actions target PostgreS
 
 ## Connect a database
 
-Click **+** next to **Connections**, select an engine, and name the profile. Enter the host, port, username, password, and database in **Host & credentials**. MongoDB also accepts an authentication database.
+Click **+** next to **Explorer**, select an engine, and name the profile. Enter the host, port, username, password, and database in **Host & credentials**. MongoDB also accepts an authentication database.
 
 Alternatively, select **Connection string**. This field displays the complete string, including any credentials.
 
 | Engine | Example connection string |
 | --- | --- |
 | PostgreSQL | `postgresql://user:password@localhost:5432/mydb` |
-| MySQL | `user:password@tcp(localhost:3306)/mydb` |
+| MySQL | `mysql://user:password@localhost:3306/mydb` |
 | MongoDB | `mongodb://localhost:27017` |
 
 Click **Test connection**, then **Save & connect**. Select a database in the sidebar. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
@@ -64,7 +72,7 @@ Click **Test connection**, then **Save & connect**. Select a database in the sid
 - **SSL / TLS** — Choose verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
 - **Advanced** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
 
-Brrr encrypts connection settings with Electron’s `safeStorage` when a supported system keyring is available. Otherwise the settings last for the session. Profile names and driver types are stored locally. Keep referenced keys and certificates at their original paths.
+Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names and driver types are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.
 
 ## Work with data
 
@@ -77,19 +85,18 @@ SQL queries and MongoDB finds return up to **500 rows or documents** per run. Da
 
 ## Build installers
 
-Run `bun run dist` on the target OS after `bun install --frozen-lockfile`. The build bundles the UI, compiles the Go engine, and writes packages to `dist/`.
+Run `bun run dist` (or `bun run tauri:build`) on the target OS after `bun install --frozen-lockfile`. The build typechecks and bundles the UI, compiles the Rust Tauri app (`src-tauri/`), and writes packages to `src-tauri/target/release/bundle/`.
 
 | Platform | Package |
 | --- | --- |
 | macOS | DMG |
-| Windows | NSIS installer (.exe) |
-| Linux | AppImage and Debian package (.deb) |
+| Windows | NSIS installer (.exe) and MSI |
+| Linux | Debian package (.deb), RPM (.rpm), and AppImage |
 
-To build all platforms, run [Build installers](https://github.com/revanp/brrr/actions/workflows/installers.yml) manually in GitHub Actions or push a version tag matching `v*`. Download the artifacts from the workflow run. The workflow builds separate macOS packages for Apple Silicon and Intel.
+To build all platforms, run [CI](.github/workflows/ci.yml) manually in GitHub Actions or push to `main` / a version tag matching `v*`. Download the artifacts from the workflow run. The workflow builds separate macOS packages for Apple Silicon and Intel.
 
 ## Code layout
 
-- [workspace.go](workspace.go) plans transactional SQL edits and loads schema diagrams.
-- [main.go](main.go) handles database connections, schema inspection, and query execution.
-- [desktop/](desktop/) launches the Go process and manages Electron windows, profiles, and file exports.
-- [ui/](ui/) contains the React workspace and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.
+- [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
+- [src-tauri/src/main.rs](src-tauri/src/main.rs) is the Tauri v2 desktop shell exposing IPC commands for queries, profiles, native dialogs, CSV export, and window actions.
+- [ui/](ui/) contains the React workspace, unified 4-level Explorer tree, and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.

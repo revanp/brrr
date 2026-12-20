@@ -42,15 +42,24 @@ const App=observer(function App(){
  const [collapsed,set]=useState(false)
  const t=app.active
  function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
- useEffect(()=>{document.addEventListener('keydown',keys);return ()=>document.removeEventListener('keydown',keys)},[])
- return <div className={'shell'+(collapsed?' collapsed':'')+(mac?' mac':'')+(t?.mongo?' mongo':t?.browser?' browse':'')}>
- <header className="titlebar"><div className="brand"><button id="home" title="Connections" onClick={()=>app.welcome=true}><img className="brand-mark" src="brrr.png" alt=""/>Brrr</button><Tool id="side" name="panels" title="Toggle sidebar" onClick={()=>set(!collapsed)}/></div>
+ useEffect(()=>{
+ const suppressMenu=(e:MouseEvent)=>{
+ const el=e.target
+ if(el instanceof HTMLElement&&el.closest('input,textarea,[contenteditable="true"]'))return
+ e.preventDefault()
+ }
+ document.addEventListener('keydown',keys)
+ document.addEventListener('contextmenu',suppressMenu)
+ return ()=>{document.removeEventListener('keydown',keys);document.removeEventListener('contextmenu',suppressMenu)}
+ },[])
+ return <div className={'shell'+(collapsed?' collapsed':'')+(mac?' mac':'')+(app.welcome?' welcome':'')+(t?.mongo?' mongo':t?.browser?' browse':'')}>
+ {!app.welcome&&<header className="titlebar"><div className="brand"><button id="home" title="Connections" onClick={()=>app.welcome=true}><img className="brand-mark" src="brrr.png" alt=""/>Brrr</button><Tool id="side" name="panels" title="Toggle sidebar" onClick={()=>set(!collapsed)}/></div>
  <div className="bar"><Tool id="prevTab" name="left" title="Previous tab" onClick={()=>step(-1)}/><Tool id="nextTab" name="chevron" title="Next tab" onClick={()=>step(1)}/>
  <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mac?'⌘':'Ctrl'} K</kbd></button>
  <Tool id="history" name="history" title="Query history" onClick={()=>app.modal=<History/>}/>
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
- <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>
+ <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
  <div className="workspace"><Explorer/><main className="main">{t&&<><Editor t={t}/><Results key={t.id} t={t}/></>}</main></div>
  <footer className="statusbar"><span><i className="online-dot"/><span id="connection-name">{t?.profile.name}</span><span className="connection-badge">{t?.profile.demo?'Demo mode':t?'Connected':'No connection'}</span>{t&&engines[t.profile.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{t?.position}　 UTF-8　{t?.mongo?'MongoDB':'SQL Editor'}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
  {app.welcome&&<Welcome/>}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>

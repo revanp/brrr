@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "unicorn"],
+  "ignorePatterns": ["ui/bundle.*", "src-tauri/target/**", "src-tauri/engine/target/**", "node_modules/**"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/immutability": "off",
+    "react-hooks/exhaustive-deps": "warn",
+    "no-control-regex": "warn",
+    "no-unused-vars": "warn"
+  }
+}

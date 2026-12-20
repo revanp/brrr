@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Brrr",
+  "version": "0.1.0",
+  "identifier": "com.brrr.desktop",
+  "build": {
+    "beforeDevCommand": "bun run ui",
+    "beforeBuildCommand": "bun run typecheck && bun run ui --production",
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Brrr",
+        "width": 1440,
+        "height": 920,
+        "minWidth": 850,
+        "minHeight": 620,
+        "backgroundColor": "#101116"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "DeveloperTool",
+    "shortDescription": "A desktop workspace for MySQL, PostgreSQL and MongoDB",
+    "icon": [
+      "../build/icons/32x32.png",
+      "../build/icons/128x128.png",
+      "../build/icons/256x256.png",
+      "../build/icons/512x512.png"
+    ]
+  }
+}

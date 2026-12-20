@@ -1,0 +1,190 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub const ROW_LIMIT: usize = 500;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: String,
+    #[serde(default)]
+    pub user: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub db: String,
+    #[serde(default, alias = "authSource", alias = "auth_source")]
+    pub auth_source: String,
+    #[serde(default)]
+    pub timeout: u64,
+    #[serde(default)]
+    pub pool: usize,
+    #[serde(default)]
+    pub ssh: bool,
+    #[serde(default, alias = "jumpHost", alias = "jump_host")]
+    pub jump_host: String,
+    #[serde(default, alias = "jumpPort", alias = "jump_port")]
+    pub jump_port: String,
+    #[serde(default, alias = "jumpUser", alias = "jump_user")]
+    pub jump_user: String,
+    #[serde(default)]
+    pub method: String,
+    #[serde(default, alias = "jumpPassword", alias = "jump_password")]
+    pub jump_password: String,
+    #[serde(default, alias = "keyFile", alias = "key_file")]
+    pub key_file: String,
+    #[serde(default)]
+    pub passphrase: String,
+    #[serde(default)]
+    pub fingerprint: String,
+    #[serde(default, alias = "tlsMode", alias = "tls_mode")]
+    pub tls_mode: String,
+    #[serde(default)]
+    pub ca: String,
+    #[serde(default)]
+    pub cert: String,
+    #[serde(default, alias = "certKey", alias = "cert_key")]
+    pub cert_key: String,
+    #[serde(default, alias = "serverName", alias = "server_name")]
+    pub server_name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RowEdit {
+    #[serde(default)]
+    pub before: Option<BTreeMap<String, Value>>,
+    #[serde(default)]
+    pub values: BTreeMap<String, Value>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Request {
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub driver: String,
+    #[serde(default)]
+    pub uri: String,
+    #[serde(default)]
+    pub connection: String,
+    #[serde(default)]
+    pub database: String,
+    #[serde(default)]
+    pub schema: String,
+    #[serde(default)]
+    pub object: String,
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub sort: String,
+    #[serde(default)]
+    pub limit: usize,
+    #[serde(default)]
+    pub offset: i64,
+    #[serde(default)]
+    pub edits: Vec<RowEdit>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entity {
+    pub name: String,
+    pub schema: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub affected: Option<u64>,
+    pub more: bool,
+}
+
+impl QueryResult {
+    pub fn empty(columns: Vec<String>) -> Self {
+        Self {
+            columns,
+            rows: Vec::new(),
+            affected: None,
+            more: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reply {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(rename = "defaultDB", skip_serializing_if = "Option::is_none")]
+    pub default_db: Option<String>,
+    #[serde(rename = "needsURI", skip_serializing_if = "Option::is_none")]
+    pub needs_uri: Option<bool>,
+}
+
+impl Reply {
+    pub fn ok(data: Value) -> Self {
+        Self {
+            data: Some(data),
+            error: None,
+            default_db: None,
+            needs_uri: None,
+        }
+    }
+
+    pub fn err(msg: impl Into<String>) -> Self {
+        Self {
+            data: None,
+            error: Some(msg.into()),
+            default_db: None,
+            needs_uri: None,
+        }
+    }
+
+    pub fn needs_uri() -> Self {
+        Self {
+            data: None,
+            error: None,
+            default_db: None,
+            needs_uri: Some(true),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    pub driver: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Map<String, Value>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProfileSaveInput {
+    pub id: String,
+    pub name: String,
+    pub driver: String,
+    #[serde(default)]
+    pub uri: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<serde_json::Map<String, Value>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveOutcome {
+    pub persistent: bool,
+}
