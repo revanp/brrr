@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updater;
+
 use brrr_engine::{
     redact_secrets, Config, Profile, ProfileSaveInput, ProfileStore, Reply, Request, SaveOutcome,
     Server,
@@ -7,6 +9,7 @@ use brrr_engine::{
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
+use updater::PendingUpdate;
 
 struct AppState {
     server: Arc<Server>,
@@ -138,6 +141,8 @@ fn window_action(window: WebviewWindow, action: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let profiles = ProfileStore::load_sync(data_dir.join("connections.json"))
@@ -146,6 +151,7 @@ fn main() {
                 server: Arc::new(Server::new()),
                 profiles: Arc::new(profiles),
             });
+            app.manage(PendingUpdate::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -157,6 +163,9 @@ fn main() {
             pick_file,
             export_csv,
             window_action,
+            updater::app_version,
+            updater::check_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Brrr");

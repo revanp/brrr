@@ -26,6 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "category": "DeveloperTool",
     "shortDescription": "A desktop workspace for MySQL, PostgreSQL and MongoDB",
     "icon": [
@@ -34,5 +35,13 @@
       "../build/icons/256x256.png",
       "../build/icons/512x512.png"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI3RURDRDBGMUUwQzZFOUMKUldTY2Jnd2VEODN0Si9mbHJGRUhtR1kvZWg0QkZzRGhtOG0vUDNnd2ozVVVrcUd5dmZUSCs1clUK",
+      "endpoints": [
+        "https://github.com/revanp/brrr/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

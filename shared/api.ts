@@ -26,6 +26,8 @@ export interface Operations {
 export type Op=keyof Operations
 export type Request<K extends Op=Op>={action:K}&Operations[K]['params']
 export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:string;defaultDB?:string;needsURI?:boolean}
+export interface UpdateInfo{version:string;currentVersion:string;body?:string|null;date?:string|null}
+export interface UpdateProgress{downloaded:number;total?:number|null;stage:'downloading'|'installing'|'restarting'}
 export interface Bridge{
  request<K extends Op>(request:Request<K>):Promise<Reply<K>>
  profiles():Promise<Profile[]>
@@ -35,6 +37,10 @@ export interface Bridge{
  remove(id:string):Promise<void>
  export(csv:string):Promise<boolean>
  window(action:'minimize'|'maximize'|'close'):Promise<void>
+ appVersion():Promise<string>
+ checkUpdate():Promise<UpdateInfo|null>
+ installUpdate():Promise<void>
+ onUpdateProgress(handler:(progress:UpdateProgress)=>void):Promise<()=>void>
  platform:string
 }
 declare global {interface Window {brrr?:Bridge}}
