@@ -28,10 +28,12 @@ type request struct {
 	Offset                                                           int
 }
 type connection struct {
-	jump   *ssh.Client
-	driver string
-	sql    *sql.DB
-	mongo  *mongo.Client
+	pgConfig *pgx.ConnConfig
+	pgSlots  chan struct{}
+	jump     *ssh.Client
+	driver   string
+	sql      *sql.DB
+	mongo    *mongo.Client
 }
 type object struct {
 	Name   string `json:"name"`
@@ -123,30 +125,49 @@ func (s *server) handle(ctx context.Context, req request) (any, error) {
 		return nil, fmt.Errorf("connect to a database first")
 	}
 	conn := value.(*connection)
+	if conn.pgConfig != nil {
+		select {
+		case conn.pgSlots <- struct{}{}:
+			defer func(slots chan struct{}) { <-slots }(conn.pgSlots)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		// PostgreSQL selects the database at login. Keep the shared profile immutable
+		// so simultaneous queries from different tabs cannot change each other's target.
+		if req.Action != "databases" && req.Database != "" && req.Database != conn.pgConfig.Database {
+			config := conn.pgConfig.Copy()
+			config.Database = req.Database
+			db := stdlib.OpenDB(*config)
+			defer db.Close()
+			conn = &connection{driver: conn.driver, sql: db}
+		}
+	}
 	switch req.Action {
 	case "databases":
 		if conn.mongo != nil {
 			return conn.mongo.ListDatabaseNames(ctx, bson.D{})
 		}
-		if conn.driver == "mysql" {
-			rows, err := conn.sql.QueryContext(ctx, "SHOW DATABASES")
-			if err != nil {
+		query := "SHOW DATABASES"
+		if conn.driver == "postgres" {
+			query = `SELECT datname FROM pg_catalog.pg_database
+                WHERE datallowconn AND NOT datistemplate
+                  AND has_database_privilege(oid, 'CONNECT')
+                ORDER BY (datname = current_database()) DESC, datname`
+		}
+		rows, err := conn.sql.QueryContext(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		names := []string{}
+		for rows.Next() {
+			var name string
+			if err = rows.Scan(&name); err != nil {
 				return nil, err
 			}
-			defer rows.Close()
-			names := []string{}
-			for rows.Next() {
-				var name string
-				if err = rows.Scan(&name); err != nil {
-					return nil, err
-				}
-				names = append(names, name)
-			}
-			return names, rows.Err()
+			names = append(names, name)
 		}
-		var name string
-		err := conn.sql.QueryRowContext(ctx, "SELECT current_database()").Scan(&name)
-		return []string{name}, err
+		return names, rows.Err()
 	case "objects":
 		return conn.objects(ctx, req.Database)
 	case "preview":

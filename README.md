@@ -27,7 +27,7 @@ Alternatively, select **Connection string**. This field displays the complete st
 | MySQL | `user:password@tcp(localhost:3306)/mydb` |
 | MongoDB | `mongodb://localhost:27017` |
 
-Click **Test connection**, then **Save & connect**. PostgreSQL shows schemas in the database named in the connection string. MySQL and MongoDB let you select a database in the sidebar.
+Click **Test connection**, then **Save & connect**. Select a database in the sidebar. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
 
 ### Connection options
 

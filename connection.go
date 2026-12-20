@@ -191,6 +191,8 @@ func (c *connection) start(ctx context.Context, req request, s settings, secure 
 			cfg.TLSConfig = secure
 			cfg.Fallbacks = nil
 		}
+		c.pgConfig = cfg
+		c.pgSlots = make(chan struct{}, s.Pool)
 		c.sql = stdlib.OpenDB(*cfg)
 	case "mongo":
 		opts := options.Client()
