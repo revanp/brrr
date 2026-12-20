@@ -26,8 +26,7 @@ svg { width: 16px; height: 16px; display: block; flex: none; }
 .brand, .title-center, .crumbs, .editor-label, .toolbar-actions, .result-actions, .result-tabs, .pagination, .statusbar > span { display: flex; align-items: center; }
 .brand { gap: 10px; font-size: 24px; letter-spacing: -1.3px; }
 .brand strong span { color: var(--accent); }
-.brand-mark { background: var(--accent); color: #172313; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; }
-.brand-mark svg { width: 19px; height: 19px; fill: currentColor; stroke-width: 1.4; }
+.brand-mark { width: 40px; height: 40px; }
 .title-center { justify-self: center; gap: 8px; color: var(--muted); white-space: nowrap; }
 .title-action { justify-self: end; -webkit-app-region: no-drag; }
 .mac .titlebar { padding-left: 91px; }

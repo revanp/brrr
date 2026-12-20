@@ -65,9 +65,12 @@ function canStoreSecrets() {
     (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text');
 }
 
+const appIcon = path.join(__dirname, "../ui/brrr.png");
+
 function createWindow() {
   const mac = process.platform === 'darwin';
   const win = new BrowserWindow({
+    icon: appIcon,
     width: 1440, height: 920, minWidth: 850, minHeight: 620,
     backgroundColor: '#101116', frame: true, titleBarStyle: mac ? 'hiddenInset' : 'default',
     autoHideMenuBar: true,
@@ -161,6 +164,7 @@ app.whenReady().then(async () => {
     if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize();
     if (action === 'close') win.close();
   });
+  if (process.platform === "darwin") app.dock.setIcon(appIcon);
   createWindow();
   app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });

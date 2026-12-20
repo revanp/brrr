@@ -42,8 +42,10 @@
         "deb"
       ],
       "category": "Development",
-      "maintainer": "Brrr <desktop@brrr.local>"
-    }
+      "maintainer": "Brrr <desktop@brrr.local>",
+      "icon": "build/icons"
+    },
+    "icon": "ui/brrr.png"
   },
   "devDependencies": {
     "@codemirror/commands": "^6.11.2",

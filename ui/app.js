@@ -9,7 +9,6 @@ import { sql, PostgreSQL, MySQL } from '@codemirror/lang-sql';
 import { json } from '@codemirror/lang-json';
 
 const paths = {
-  bolt: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8z"/>',
   panels: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m0-11h12"/>',
   keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
