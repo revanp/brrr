@@ -6,11 +6,11 @@ Brrr is a desktop database client for **PostgreSQL, MySQL, and MongoDB** on macO
 
 ## Run locally
 
-Use Node.js 24 with npm and Go 1.23 or newer. From the repository root, run
+Use Bun 1.4.3, Node.js 24 (for Electron tooling), and Go 1.23 or newer. From the repository root, run
 
 ```sh
-npm ci
-npm start
+bun install --frozen-lockfile
+bun run start
 ```
 
 Brrr opens **Studio Demo** with sample customer data. Try **Run query**, switch to **Structure**, or select **orders** in the sidebar. The demo uses fixed results. Connect a database to run your own queries.
@@ -48,7 +48,7 @@ SQL queries and MongoDB finds return up to **500 rows or documents** per run. Da
 
 ## Build installers
 
-Run `npm run dist` on the target OS after `npm ci`. The build bundles the UI, compiles the Go engine, and writes packages to `dist/`.
+Run `bun run dist` on the target OS after `bun install --frozen-lockfile`. The build bundles the UI, compiles the Go engine, and writes packages to `dist/`.
 
 | Platform | Package |
 | --- | --- |
@@ -62,4 +62,4 @@ To build all platforms, run [Build installers](https://github.com/revanp/brrr/ac
 
 - [main.go](main.go) handles database connections, schema inspection, and query execution.
 - [desktop/](desktop/) launches the Go process and manages Electron windows, profiles, and file exports.
-- [ui/](ui/) contains the workspace and CodeMirror editor. Edit `app.js`, `app.css`, and `index.html`. Running `npm start` regenerates the bundles.
+- [ui/](ui/) contains the workspace and CodeMirror editor. Edit `app.js`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.

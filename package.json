@@ -6,12 +6,12 @@
   "private": true,
   "main": "desktop/main.cjs",
   "scripts": {
-    "backend": "node scripts/build-backend.cjs",
-    "start": "npm run backend && electron .",
-    "dist": "npm run backend && electron-builder --publish never",
+    "backend": "bun scripts/build-backend.cjs",
+    "start": "bun run backend && electron .",
+    "dist": "bun run backend && electron-builder --publish never",
     "ui": "esbuild ui/app.js --bundle --outfile=ui/bundle.js --loader:.woff2=file --loader:.woff=file",
-    "prestart": "npm run ui",
-    "predist": "npm run ui"
+    "prestart": "bun run ui",
+    "predist": "bun run ui"
   },
   "build": {
     "appId": "com.brrr.desktop",
@@ -61,5 +61,10 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
   },
-  "homepage": "https://brrr.local"
+  "homepage": "https://brrr.local",
+  "packageManager": "bun@1.4.3",
+  "trustedDependencies": [
+    "electron",
+    "esbuild"
+  ]
 }
