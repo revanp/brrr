@@ -13,7 +13,9 @@
     "ui": "node scripts/build-ui.cjs",
     "prestart": "bun run ui",
     "predist": "bun run typecheck && bun run ui --production",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test --timeout 30000",
+    "check": "bun run typecheck && bun run test && go test ./... && bun run backend && bun run ui --production"
   },
   "build": {
     "appId": "com.brrr.desktop",
