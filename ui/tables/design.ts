@@ -3,8 +3,8 @@ import {fieldTypes,identifier} from '../schema'
 export type Section='fields'|'indexes'|'foreign'|'uniques'|'checks'|'excludes'|'rules'|'triggers'|'options'|'comment'|'sql'
 type Sql='postgres'|'mysql'
 // Lists of columns hold field ids, so renaming a field never breaks an index or key that uses it.
-// `keep` holds column details the form doesn't show, so changing something else can't lose them. `locked` is a definition the form can't express.
-export interface Field {id:string;name:string;type:string;required:boolean;key:boolean;auto:boolean;value:string;comment:string;was?:string;locked?:string;collation?:string;keep?:string}
+// `sequences` belong to a PostgreSQL serial field. `keep` holds column details the form doesn't show, so changing something else can't lose them. `locked` is a definition the form can't express.
+export interface Field {id:string;name:string;type:string;required:boolean;key:boolean;auto:boolean;value:string;comment:string;was?:string;locked?:string;collation?:string;keep?:string;sequences?:string[]}
 // `was` is the name on the server. A definition the form can't express stays in `raw`, where it can only be renamed or removed.
 export interface Row {name:string;was?:string;raw?:string;uses?:string[]}
 export interface Index extends Row {kind:string;columns:string[];method:string;where:string}
@@ -13,7 +13,7 @@ export interface Unique extends Row {columns:string[]}
 export interface Check extends Row {expression:string}
 export interface Exclude extends Row {method:string;elements:string;where:string}
 export interface Rule extends Row {event:string;where:string;mode:string;action:string}
-export interface Trigger extends Row {timing:string;events:string[];level:string;when:string;action:string}
+export interface Trigger extends Row {timing:string;events:string[];level:string;when:string;action:string;definer?:string}
 export interface TableOptions {owner?:string;tablespace?:string;storage?:string;fill?:string;engine?:string;charset?:string;collation?:string;start?:string;format?:string}
 export interface Design {
  name:string;schema:string;comment:string;options:TableOptions
@@ -39,8 +39,9 @@ export class Problem extends Error{
 }
 export function removeField(d:Design,field:Field){
  d.fields=d.fields.filter(f=>f!==field)
- for(const row of [...d.indexes,...d.uniques,...d.foreign])row.columns=row.columns.filter(id=>id!==field.id)
- for(const row of d.foreign)if(row.table===SELF)row.target=row.target.filter(id=>id!==field.id)
+ // `raw` rows can't be rebuilt without the field, so they stay whole and block saving instead.
+ for(const row of [...d.indexes,...d.uniques,...d.foreign])if(!row.raw)row.columns=row.columns.filter(id=>id!==field.id)
+ for(const row of d.foreign)if(row.table===SELF&&!row.raw)row.target=row.target.filter(id=>id!==field.id)
  // An existing index or key can't outlive its last field.
  const alive=(row:Row&{columns:string[]})=>!row.was||!!row.raw||row.columns.length>0
  d.indexes=d.indexes.filter(alive);d.uniques=d.uniques.filter(alive);d.foreign=d.foreign.filter(alive)
@@ -104,7 +105,8 @@ function writer(driver:Sql,db:string,d:Design,self:{schema:string;name:string}){
  trigger(t:Trigger,i:number,table:string){
  const title=nth(t.name,'trigger',i),name=need('triggers',t.name,'Name '+title+', or remove it.')
  if(!t.events.length)throw new Problem('triggers','Choose when '+title+' runs.')
- const head='CREATE TRIGGER '+(mysql?id('triggers',db)+'.':'')+id('triggers',name)+' '+t.timing+' '+t.events.join(' OR ')+' ON '+table
+ const [,user,host]=/^(.*)@(.*)$/s.exec(t.definer??'')??[],account=(value:string)=>'`'+value.replaceAll('`','``')+'`'
+ const head='CREATE '+(user===undefined?'':'DEFINER = '+account(user)+'@'+account(host)+' ')+'TRIGGER '+(mysql?id('triggers',db)+'.':'')+id('triggers',name)+' '+t.timing+' '+t.events.join(' OR ')+' ON '+table
  if(mysql)return head+'\nFOR EACH ROW '+need('triggers',t.action,'Write what '+title+' should do.').replace(/;$/,'')+';'
  const action=need('triggers',t.action,'Choose the function '+title+' runs.').replace(/;$/,'')
  return head+'\n  FOR EACH '+t.level+(t.when.trim()?' WHEN ('+t.when.trim()+')':'')+'\n  EXECUTE FUNCTION '+action+(action.endsWith(')')?'':'()')+';'
@@ -220,11 +222,18 @@ export function alterations(driver:Sql,db:string,a:Design,b:Design):Changes{
  for(const x of [...stale(indexes),...stale(uniques)])parts.push('DROP INDEX '+w.id('indexes',x.was!))
  if(rekeyed&&key)parts.push('DROP PRIMARY KEY')
  for(const f of lost)parts.push('DROP COLUMN '+w.id('fields',f.was!))
+ // MODIFY COLUMN gives a field without a character set the table's new default, so name the old one.
+ const {charset,collation}=a.was!.options,pin=(b.options.charset||b.options.collation)&&charset?' CHARACTER SET '+charset+(collation?' COLLATE '+collation:''):''
+ function pinned(f:Field,was:Field):Field{
+ const type=/^(?:\w*char|\w*text|enum|set)\b(?:\((?:'(?:[^']|'')*'|[^')])*\))?/i
+ if(!pin||f.collation||!type.test(was.type)||/ (?:character set|charset|collate) /i.test((f.locked??f.type)+' '))return f
+ return f.locked?{...f,locked:f.locked.replace(type,x=>x+pin)}:{...f,collation:pin.trim()}
+ }
  const order=b.fields.map(f=>a.fields.findIndex(x=>x.id===f.id)),fixed=settled(order.filter(x=>x>=0))
  b.fields.forEach((f,i)=>{
  const was=before(f),place=i?' AFTER '+w.id('fields',b.fields[i-1].name):' FIRST',moved=!!was&&!fixed.has(order[i])
  if(!was)parts.push('ADD COLUMN '+w.field(f,i)+(i===b.fields.length-1&&!lost.length&&fixed.size===a.fields.length?'':place))
- else if(moved||w.definition(f)!==old.definition(was))parts.push((f.name.trim()===was.name?'MODIFY COLUMN ':'CHANGE COLUMN '+w.id('fields',was.name)+' ')+w.field(f,i)+(moved?place:''))
+ else if(moved||w.definition(f)!==old.definition(was))parts.push((f.name.trim()===was.name?'MODIFY COLUMN ':'CHANGE COLUMN '+w.id('fields',was.name)+' ')+w.field(pinned(f,was),i)+(moved?place:''))
  else if(f.name.trim()!==was.name)parts.push('RENAME COLUMN '+w.id('fields',was.name)+' TO '+w.id('fields',f.name))
  })
  for(const x of [...indexes.renamed,...uniques.renamed])parts.push('RENAME INDEX '+w.id('indexes',x.old.name)+' TO '+w.id('indexes',x.row.name))
@@ -274,6 +283,8 @@ export function alterations(driver:Sql,db:string,a:Design,b:Design):Changes{
  if((f.required||f.key)!==(was.required||was.key))alter(column+(f.required||f.key?'SET':'DROP')+' NOT NULL')
  if(f.auto&&!was.auto){
  if(!f.required&&!f.key)throw new Problem('fields','“'+f.name.trim()+'” counts up by itself, so tick Not null as well.')
+ // Otherwise pg_get_serial_sequence finds the serial's old sequence instead of the new one.
+ for(const sequence of was.sequences??[])out.push('ALTER SEQUENCE '+sequence+' OWNED BY NONE;')
  alter(column+'ADD GENERATED BY DEFAULT AS IDENTITY')
  // The counter starts at 1, which rows already in the table may be using.
  out.push('SELECT setval(pg_get_serial_sequence('+w.text(table)+', '+w.text(f.name.trim())+'), greatest(coalesce(max('+w.id('fields',f.name)+'), 0) + 1, 1), false) FROM '+table+';')

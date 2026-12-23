@@ -26,10 +26,13 @@ impl Server {
     }
 
     pub async fn handle(&self, req: Request) -> Result<Value, String> {
+        let connecting = matches!(req.action.as_str(), "test" | "connect");
         let result = tokio::time::timeout(Duration::from_secs(30), self.dispatch(req)).await;
         match result {
             Ok(inner) => inner,
-            Err(_) => Err("database request timed out".to_string()),
+            Err(_) if connecting => Err("database request timed out".to_string()),
+            // Nothing cancels the statement, so the server can still complete it.
+            Err(_) => Err("database request timed out. The server may still finish it, so check before you try again.".to_string()),
         }
     }
 
