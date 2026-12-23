@@ -81,6 +81,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const loaded=p.objects.has(db)
  // Closing the database drops its objects, so fold the row instead of showing it as loading.
  useEffect(()=>loaded?()=>{if(p.connected)setOpen(false)}:undefined,[loaded,p])
+ const failure=p.failed.get(db)
  const items=p.objects.get(db),groups=new Map<string,Entity[]>()
  for(const item of items??[]){
  if(!(item.schema+'.'+item.name).toLowerCase().includes(app.filter.toLowerCase()))continue
@@ -91,7 +92,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const title=app.alias(p,db)
  return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
- {!groups.size&&<div className="tree-note">{!items?'Loading objects…':app.filter?'No matching objects':'No objects found'}</div>}
+ {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{titleFor('create',{p,db,schema:''})}</button></>}</div>}
  {[...groups].map(([name,objects])=><div key={name}><Row label={name} open={!collapsed.includes(name)} glyph="folder" onClick={()=>set(collapsed.includes(name)?collapsed.filter(x=>x!==name):[...collapsed,name])}/>
  <Collapse open={!collapsed.includes(name)}>{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
@@ -122,6 +123,6 @@ export const Welcome=observer(function Welcome(){
  if(app.loaded&&!app.profiles.size)return <section id="welcome"><div className="no-connections"><img src="brrr.png" width="84" alt=""/><h2>No connections yet</h2><p>Whenever you’re ready, add a database and we’ll take it from there.</p><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div></section>
  return <section id="welcome"><div><div className="bar"><img src="brrr.png" width="68" alt=""/><div><h2>Welcome back</h2>Pick up where you left off, or add another database.</div></div>
  <div className="bar"><input id="findProfile" placeholder="Search connections" value={term} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(current&&e.key==='Enter')void connect(current)}}/><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div>
- <div id="choices">{list.map(p=><MenuRow style="bar" key={p.id} label={p.name} actions={profileActions(p).filter(([label])=>label!=='Connect')}><button className={'profile'+(current===p?' current':'')} onClick={()=>select(p)} onDoubleClick={()=>connect(p)}><Icon name={p.driver} className={'driver-icon '+p.driver}/><div>{p.name}<small>{engines[p.driver].name}</small></div></button></MenuRow>)}</div>
+ <div id="choices">{list.map(p=><MenuRow style="bar" key={p.id} label={p.name} actions={profileActions(p).filter(([label])=>label!=='Connect')}><button className={'profile'+(current===p?' current':'')} onClick={()=>select(p)} onDoubleClick={()=>connect(p)}><Icon name={p.driver} className={'driver-icon '+p.driver}/><div>{p.name}<small>{engines[p.driver].name}</small></div></button></MenuRow>)}{!list.length&&<p className="no-match">{term?<>No connections match “{term}”.</>:'We couldn’t read your saved connections. Restart Brrr to try again.'}</p>}</div>
  <div className="bar welcome-actions"><button className="button primary" id="enter" disabled={!current||!!app.connecting} onClick={()=>connect(current)}>Connect ↵</button></div></div></section>
 })

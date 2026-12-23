@@ -490,8 +490,7 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                 ROW_LIMIT + 1,
                 req.offset
             );
-            let rows: Vec<MysqlRow> = conn.query(sql).await.map_err(|e| e.to_string())?;
-            Ok(json!(mysql_rows_to_result(rows)))
+            Ok(json!(mysql_select(&mut conn, &sql).await?))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -620,13 +619,11 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            let rows: Vec<MysqlRow> = conn.query(&req.query).await.map_err(|e| e.to_string())?;
-            if rows.is_empty() {
-                let mut out = QueryResult::empty(Vec::new());
+            let mut out = mysql_select(&mut conn, &req.query).await?;
+            if out.columns.is_empty() {
                 out.affected = Some(conn.affected_rows());
-                return Ok(json!(out));
             }
-            Ok(json!(mysql_rows_to_result(rows)))
+            Ok(json!(out))
         }
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
@@ -671,6 +668,21 @@ fn mysql_value_to_json(value: MysqlValue) -> Value {
             }
         }
     }
+}
+
+/// Rows carry their own column names, so an empty result has to take them from the statement.
+async fn mysql_select(conn: &mut mysql_async::Conn, sql: &str) -> Result<QueryResult, String> {
+    let result = conn.query_iter(sql).await.map_err(|e| e.to_string())?;
+    let columns = result
+        .columns_ref()
+        .iter()
+        .map(|c| c.name_str().into_owned())
+        .collect();
+    let rows: Vec<MysqlRow> = result.collect_and_drop().await.map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(QueryResult::empty(columns));
+    }
+    Ok(mysql_rows_to_result(rows))
 }
 
 fn mysql_rows_to_result(rows: Vec<MysqlRow>) -> QueryResult {

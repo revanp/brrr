@@ -48,5 +48,5 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  return <Dialog title="Command palette" kind="palette"><div className="bar"><Icon name="search"/><input autoFocus placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
  if(e.key==='Enter')pick(index)
  if(choices.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set((index+choices.length+(e.key==='ArrowDown'?1:-1))%choices.length)}
- }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p?.name}</span></div></Dialog>
+ }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p?.name}</span></div></Dialog>
 })
