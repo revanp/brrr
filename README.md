@@ -18,7 +18,7 @@ Prefer building from source? See [Run locally](#run-locally) and [Build installe
 
 ## Run locally
 
-Use Bun 1.4.3, Node.js 24, Rust (stable via `rustup`), and the Tauri v2 CLI (`cargo install tauri-cli --version "^2" --locked`).
+Use Bun 1.4.3, Node.js 24, and Rust (stable via `rustup`). `bun install` provides the Tauri v2 CLI.
 
 On Debian/Ubuntu/Pop!_OS 24.04, install the WebKitGTK and system dependencies first:
 
@@ -33,7 +33,7 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-`bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `cargo tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
+`bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
 Brrr opens **Studio Demo** with sample customer data. Try **Run**, switch to **Structure**, or select **orders** in the sidebar. The demo uses fixed results. Connect a database to run your own queries.
 

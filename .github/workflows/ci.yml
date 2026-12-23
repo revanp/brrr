@@ -84,8 +84,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libdbus-1-dev libssl-dev
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          # Tag runs can only restore caches saved on the default branch.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Verify release tag matches package version
@@ -142,12 +145,15 @@ jobs:
       - name: Collect release assets
         run: |
           mkdir -p release-files
-          for dir in release-artifacts/*; do
-            platform="$(basename "$dir")"
-            for file in "$dir"/*; do
-              [ -f "$file" ] || continue
+          # Artifacts keep their bundle subfolders (deb/, nsis/, dmg/, ...).
+          for platform in linux-x64 windows-x64 macos-arm64 macos-x64; do
+            find "release-artifacts/brrr-$platform" -type f | while read -r file; do
               cp "$file" "release-files/${platform}-$(basename "$file")"
             done
+            if ! ls "release-files/${platform}-"* >/dev/null 2>&1; then
+              echo "::error::No installers collected for $platform"
+              exit 1
+            fi
           done
           ls -lh release-files
       - name: Update nightly tag
@@ -168,6 +174,7 @@ jobs:
           body: |
             Rolling installer build from `main` at `${{ github.sha }}`.
           files: release-files/*
+          fail_on_unmatched_files: true
       - name: Generate updater manifest (latest.json)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -183,3 +190,4 @@ jobs:
           tag_name: ${{ github.ref_name }}
           generate_release_notes: true
           files: release-files/*
+          fail_on_unmatched_files: true
