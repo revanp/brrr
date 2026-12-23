@@ -2084,3 +2084,14 @@ summary {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* The disconnect button only takes space while its row is hovered or focused. */
+.tree .tree-profile > .icon-button:has(+ .icon-button) {
+  padding: 0;
+  width: 0;
+  overflow: hidden;
+}
+.tree .tree-profile:hover > .icon-button:has(+ .icon-button),
+.tree .tree-profile:focus-within > .icon-button:has(+ .icon-button) {
+  width: 25px;
+  padding: 0 4px;
+}
