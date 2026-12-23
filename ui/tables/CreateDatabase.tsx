@@ -1,9 +1,9 @@
-import {useCallback,useLayoutEffect,useRef,useState} from 'react'
+import {useCallback,useState} from 'react'
 import type {Driver} from '../../shared/api'
 import {get} from '../api'
 import type {DatabaseOptions} from '../schema'
 import type {Connection} from '../workspace/model'
-import {Choice,CreateForm} from './CreateForm'
+import {ActionForm,Choice} from './ActionForm'
 import {useLoad} from './Fields'
 import {plan} from './operations'
 
@@ -35,8 +35,6 @@ export function CreateDatabase({p}:{p:Connection}){
  const mongo=p.driver==='mongo',pg=p.driver==='postgres',target={p,db:'',schema:''}
  const {data,error:loadError}=useLoad(useCallback(()=>choices(p.id,p.driver),[p]))
  const [name,setName]=useState(''),[collection,setCollection]=useState(''),[options,setOptions]=useState<DatabaseOptions>({})
- const first=useRef<HTMLInputElement>(null)
- useLayoutEffect(()=>first.current!.focus(),[])
  const encoding=options.encoding||data?.encoding
  const locales=[...new Set(data?.locales.filter(l=>!l.encoding||l.encoding===encoding||pg&&encoding==='SQL_ASCII').map(l=>l.name))]
  function choose(key:keyof DatabaseOptions,label:string,values:string[],initial:string|undefined,hint?:string){
@@ -48,9 +46,9 @@ export function CreateDatabase({p}:{p:Connection}){
  setOptions(next)
  }}/>
  }
- const title=<label>Name<input ref={first} name="name" required autoComplete="off" spellCheck={false} placeholder="e.g. shop" value={name} onChange={e=>setName(e.target.value)}/></label>
+ const title=<label>Name<input name="name" required autoComplete="off" spellCheck={false} placeholder="e.g. shop" value={name} onChange={e=>setName(e.target.value)}/></label>
  const inherited=options.encoding&&data?.defaults?data.defaults[options.encoding]:data?.collation
- return <CreateForm noun="database" target={target} name={name} prepare={()=>plan(target,{kind:'createDatabase',name:name.trim(),collection:collection.trim(),options})}>
+ return <ActionForm title="Create database" action="Create database" busyAction="Creating…" failure="create the database" target={target} prepare={()=>plan(target,{kind:'createDatabase',name:name.trim(),collection:collection.trim(),options})}>
  <p>A new database on <strong>{p.name}</strong>.{!mongo&&' Only the name is required.'}</p>
  {pg?<div className="pair">{title}{choose('owner','Owner',data?.owners??[],data?.owner)}</div>:title}
  {mongo?<label>First collection<input name="collection" required autoComplete="off" spellCheck={false} placeholder="e.g. users" value={collection} onChange={e=>setCollection(e.target.value)}/><small>MongoDB only keeps a database once it has a collection.</small></label>:<>
@@ -58,5 +56,5 @@ export function CreateDatabase({p}:{p:Connection}){
  {pg?<div className="pair">{choose('collation','Collation order',locales,data?.collation,'How text is sorted.')}{choose('ctype','Character classification',locales,data?.ctype,'What counts as a letter, and its upper and lower case.')}</div>:choose('collation','Collation',locales,inherited,'How text is sorted and compared.')}
  {pg&&<small>Encoding, collation and character classification can’t be changed later.</small>}
  {loadError&&<small>We couldn’t load the options from the server, so its defaults will be used.</small>}</>}
- </CreateForm>
+ </ActionForm>
 }

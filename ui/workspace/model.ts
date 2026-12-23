@@ -44,6 +44,7 @@ export class Connection {
 }
 
 export class Tab{
+ designer=false
  design?:Design
  section:Section='fields'
  untouched=''
@@ -177,7 +178,12 @@ class Workspace{
  }
  design(p:Connection,db:string,schema:string){
  const t=this.add(p,db,undefined,'','New table')
- t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ t.designer=true;t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ }
+ edit(p:Connection,db:string,item:Entity){
+ const open=this.tabs.find(t=>t.designer&&t.profile===p&&t.database===db&&same(t.object,item))
+ if(open){this.select(open);return}
+ this.add(p,db,item,'',item.name).designer=true
  }
  query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
  remove(list:Tab[]){
@@ -188,7 +194,7 @@ class Workspace{
  }
  }
  async database(p:Connection,db:string){
- const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.design)
+ const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.designer)
  if(t)this.select(t);else this.add(p,db)
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }

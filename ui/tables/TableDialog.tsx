@@ -1,108 +1,90 @@
-import {useCallback,useState,type FormEvent} from 'react'
+import {useCallback,useLayoutEffect,useRef,useState,type FormEvent} from 'react'
 import {Dialog} from '../Dialog'
 import {app} from '../workspace/model'
 import {message} from '../api'
 import {csvEdits} from '../import'
+import {charsets} from '../schema'
 import {Grid} from '../results/Grid'
-import type {Column} from '../schema'
+import {ActionForm,Confirm} from './ActionForm'
 import {CSV,type Parsed} from './CSV'
-import {Columns,DatabaseFields,Options,databaseSetting,useLoad} from './Fields'
-import {apply,checkDroppable,metadata,plan,type Operation,type Plan,type Target} from './operations'
+import {Options,databaseSetting,useLoad} from './Fields'
+import {apply,checkDroppable,plan,type Plan,type Target} from './operations'
 
-export const titles={dropDatabase:'Drop database',database:'Edit database',create:'Create table',rename:'Edit table',duplicate:'Duplicate table',import:'Import CSV',index:'Indexes',foreign:'Foreign keys',dropColumn:'Drop column',drop:'Drop table'}
+export const titles={database:'Edit database',create:'Create collection',rename:'Rename collection',duplicate:'Duplicate table',import:'Import CSV',drop:'Drop table',dropSchema:'Drop schema',dropDatabase:'Drop database'}
 export type Task=keyof typeof titles
-export function titleFor(task:Task,t:Target){return t.p.driver==='mongo'?titles[task].replace('table','collection'):titles[task]}
-function ReviewPlan({value}:{value:Plan}){
- const {change,alias,sql,command,confirm}=value
- if(change.kind==='import'){
- const columns=Object.keys(change.edits[0].values)
- return <><h3>{change.edits.length} rows to append</h3><small>First ten rows · Unmapped columns use database defaults.</small><Grid data={{columns,rows:change.edits.slice(0,10).map(e=>columns.map(k=>e.values[k]))}}/></>
+const where=({p,db,item,schema}:Target)=>[p.name,app.alias(p,db),p.driver==='postgres'&&item&&schema].filter(Boolean).join(' / ')
+
+function Drop({target,task}:{target:Target;task:'drop'|'dropSchema'|'dropDatabase'}){
+ const {p,db,item,schema}=target
+ const [typed,type]=useState('')
+ const {data,error}=useLoad(useCallback(async()=>{if(task==='dropDatabase')await checkDroppable(target);return true},[task,target]))
+ const [noun,name,warning]=task==='drop'?['table',item!.name,'Its rows, indexes and triggers go with it. If something else still depends on it, the server will refuse.']
+ :task==='dropSchema'?['schema',schema,'Only an empty schema can be dropped.']
+ :['database',db,'Everything in it goes too, for everyone who uses it. Its open tabs will close.']
+ const left=task==='dropSchema'?(p.objects.get(db)??[]).filter(o=>o.schema===schema).length:0
+ return <ActionForm title={titles[task]} action={'Drop '+noun} busyAction="Dropping…" failure={'drop the '+noun} danger target={target} ready={!!data&&typed===name}
+ blocked={error||(left?schema+' still has '+left+(left===1?' table or view':' tables and views')+' in it. Drop or move '+(left===1?'it':'them')+' first.':'')}
+ prepare={()=>plan(target,{kind:task,name})}>
+ <p>This permanently deletes <strong>{name}</strong> from {task==='dropDatabase'?p.name:where(target)}. {warning}</p>
+ {!error&&!left&&<Confirm name={name} noun="confirm" value={typed} onChange={type}/>}
+ </ActionForm>
+}
+function Database({target}:{target:Target}){
+ const {p,db}=target,current=app.alias(p,db),pg=p.driver==='postgres'
+ const {data,error}=useLoad(useCallback(()=>databaseSetting(target),[target]))
+ const [alias,setAlias]=useState(current===db?'':current),[value,change]=useState<string>()
+ const setting=(value??data??'').trim()
+ return <ActionForm title={titles.database} action="Save changes" busyAction="Saving…" failure="save the changes" target={target} ready={data!==undefined} blocked={error} prepare={()=>{
+ if(setting===data&&(alias.trim()||db)===current)throw Error('No changes to save.')
+ return plan(target,{kind:setting===data?'alias':'database',name:setting},alias.trim())
+ }}>
+ <p>Settings for <strong>{db}</strong> on {p.name}.</p>
+ <label>Display name<input name="alias" autoComplete="off" placeholder={db} value={alias} onChange={e=>setAlias(e.target.value)}/><small>Only changes how it appears in Brrr. The name on the server stays the same.</small></label>
+ {data&&(pg?<label>Connection limit<input name="setting" inputMode="numeric" value={value??data} onChange={e=>change(e.target.value)}/><small>How many people and apps can connect at once. Use -1 for no limit.</small></label>
+ :<label>Default character set<select name="setting" value={value??data} onChange={e=>change(e.target.value)}><Options values={[...new Set([data,...charsets])]}/></select><small>For new tables. Existing ones keep theirs.</small></label>)}
+ </ActionForm>
+}
+function Name({target,task}:{target:Target;task:'create'|'rename'|'duplicate'}){
+ const {item}=target
+ const [name,setName]=useState(task==='create'?'':item!.name+(task==='duplicate'?'_copy':'')),[data,copy]=useState(false)
+ const first=useRef<HTMLInputElement>(null)
+ useLayoutEffect(()=>first.current!.select(),[])
+ const [action,busy,failure]=task==='create'?['Create collection','Creating…','create the collection']:task==='rename'?['Rename','Renaming…','rename the collection']:['Duplicate','Copying…','duplicate the table']
+ return <ActionForm title={titles[task]} action={action} busyAction={busy} failure={failure} target={target} prepare={()=>plan(target,task==='duplicate'?{kind:task,name:name.trim(),data}:{kind:task,name:name.trim()})}>
+ <p>{task==='create'?'A new collection in ':task==='rename'?<>A new name for <strong>{item!.name}</strong> in </>:<>A copy of <strong>{item!.name}</strong> in </>}{where(target)}.</p>
+ <label>Name<input ref={first} name="name" required autoComplete="off" spellCheck={false} placeholder="e.g. users" value={name} onChange={e=>setName(e.target.value)}/></label>
+ {task==='duplicate'&&<label>What to copy<select name="copy" value={data?'data':'schema'} onChange={e=>copy(e.target.value==='data')}><option value="schema">Structure only</option><option value="data">Fields and rows</option></select>
+ <small>{data?'Leaves out keys, indexes and constraints.':'Leaves out foreign keys and triggers. A serial field can keep counting from the original’s sequence.'}</small></label>}
+ </ActionForm>
+}
+function Import({target}:{target:Target}){
+ const {p,db,item}=target
+ const {data:names,error:loadError}=useLoad(useCallback(async()=>(await p.columns(db,item!)).rows.map(r=>String(r[0])),[p,db,item]))
+ const [parsed,setData]=useState<Parsed>(),[review,show]=useState<Plan>(),[error,fail]=useState(''),[busy,lock]=useState(false)
+ const edits=review?.change.kind==='import'?review.change.edits:[],columns=Object.keys(edits[0]?.values??{})
+ async function submit(e:FormEvent<HTMLFormElement>){
+ e.preventDefault()
+ if(busy||!parsed)return
+ fail('')
+ const form=new FormData(e.currentTarget)
+ try{
+ if(!review){show(plan(target,{kind:'import',name:'',edits:csvEdits(parsed.rows,form.getAll('mapping').map(String),form.has('nulls'))}));return}
+ lock(true);await apply(target,review);app.close()
+ }catch(err){fail(message(err));lock(false)}
  }
- return <>{alias!==undefined&&<p>Display name: {alias||'Use database name'}</p>}
- {(sql||command)&&<pre>{sql||command}</pre>}
- {confirm&&<p className="danger">{change.kind==='dropDatabase'?'This permanently deletes the database and everything in it, for everyone who uses it. Its open tabs will close.':'This permanently removes the selected object and its contents. Check dependent rules and indexes before continuing.'}</p>}</>
+ const problem=error||loadError
+ return <Dialog id="action-dialog" title={titles.import} busy={busy}><form className="dialog-form" id="action-form" onSubmit={submit}>
+ <div className="form-body" hidden={!!review}><p>Add rows from a file to <strong>{item!.name}</strong> in {where(target)}. Existing rows stay as they are.</p>{names&&<CSV names={names} onData={setData}/>}</div>
+ {review&&<div className="form-body"><p><strong>{edits.length} rows</strong> will be added. Here are the first {Math.min(10,edits.length)}. Fields you skipped get their default.</p><div className="grid-box"><Grid data={{columns,rows:edits.slice(0,10).map(r=>columns.map(k=>r.values[k]))}}/></div></div>}
+ <div id="form-feedback" data-tone="err" role="status">{problem&&<><strong>We couldn’t import this file.</strong><code>{problem}</code></>}</div>
+ <div className="dialog-actions"><button type="button" className="button aside" id="cancel" disabled={busy} onClick={()=>{if(!review)app.close();else{fail('');show(undefined)}}}>{review?'Back':'Cancel'}</button>
+ <button className="button primary" id="apply" disabled={busy||!parsed}>{busy?'Importing…':review?'Import '+edits.length+' rows':'Continue'}</button></div></form></Dialog>
 }
 export function TableDialog({target,task}:{target:Target;task:Task}){
- const {p,db,item,schema}=target,mongo=p.driver==='mongo',dropping=task==='drop'||task==='dropDatabase'
- const initial=useCallback(async()=>{
- if(task==='dropDatabase')await checkDroppable(target)
- const names=item&&!mongo&&['rename','dropColumn','index','foreign','import'].includes(task)?(await p.columns(db,item)).rows.map(r=>String(r[0])):[]
- const rows=task==='index'||task==='foreign'?await metadata(target,task==='index'?'indexes':'foreignKeys'):[]
- const setting=task==='database'?await databaseSetting(target):''
- return {names,rows,setting}
- },[target,task,p,db,item,mongo])
- const {data,error:loadError}=useLoad(initial)
- const [kind,setKind]=useState<Task|'add'|'column'>(task)
- const [columns,setColumns]=useState<Column[]>([{type:p.driver==='mysql'?'int':'integer',name:''}])
- const [ordered,order]=useState<string[]>([]),[parsed,setData]=useState<Parsed>()
- const [error,fail]=useState(''),[busy,lock]=useState(false)
- const [review,show]=useState<Plan|undefined>(()=>dropping?plan(target,{kind:task,name:item?.name??db}):undefined)
- const [typed,type]=useState('')
- const options=p.objects.get(db)?.filter(o=>o.schema===schema&&o.kind.toLowerCase()==='base table')??[]
- const [reference,select]=useState(options[0]?.name??'')
- const referenced=useLoad(useCallback(async()=>{
- const table=p.objects.get(db)?.find(o=>o.name===reference&&o.schema===schema)
- return task==='foreign'&&table?{reference,fields:(await p.columns(db,table)).rows.map(r=>String(r[0]))}:undefined
- },[p,db,schema,reference,task]))
- const names=data?.names??[]
- function prepare(change:Operation,alias?:string){
- try{fail('');type('');show(plan(target,change,alias))}catch(e){fail(message(e))}
+ switch(task){
+ case 'drop':case 'dropSchema':case 'dropDatabase':return <Drop target={target} task={task}/>
+ case 'database':return <Database target={target}/>
+ case 'import':return <Import target={target}/>
+ default:return <Name target={target} task={task}/>
  }
- function submit(e:FormEvent<HTMLFormElement>){
- e.preventDefault()
- if(!data||review)return
- const form=new FormData(e.currentTarget),field=(k:string)=>String(form.get(k)??'')
- const name=field('name').trim(),column=field('column')
- try{
- switch(kind){
- case 'database':{
- const value=field('setting').trim(),alias=field('alias').trim()
- if(value===data.setting&&(alias||db)===app.alias(p,db))throw Error('No changes to save.')
- return prepare({kind:value===data.setting?'alias':'database',name:value},alias)
- }
- case 'create':return prepare({kind,name})
- case 'add':return prepare({kind,name,columns:columns.map(c=>({...c,name:c.name.trim()}))})
- case 'column':case 'dropColumn':return prepare({kind,name,column})
- case 'rename':return prepare({kind,name})
- case 'duplicate':return prepare({kind,name,data:field('copy')==='data'})
- case 'foreign':return prepare({kind,name,column,reference,target:field('target')})
- case 'index':return prepare({kind,name,columns:ordered,unique:form.has('unique')})
- case 'import':if(parsed)prepare({kind,name,edits:csvEdits(parsed.rows,form.getAll('mapping').map(String),form.has('nulls'))})
- }
- }catch(e){fail(message(e))}
- }
- async function commit(){
- if(!review||busy||review.confirm&&typed!==review.confirm)return
- lock(true);fail('')
- try{await apply(target,review);app.close()}catch(e){fail(message(e));lock(false)}
- }
- const ready=data&&!(kind==='import'&&!parsed||kind==='foreign'&&reference!==referenced.data?.reference||kind==='dropColumn'&&names.length<2)
- return <Dialog title={review?'Review changes':titleFor(task,target)} busy={busy} kind="manage table-tools">
- <div className="scope">{[p.name,db,db&&task!=='dropDatabase'&&p.driver==='postgres'&&schema,item?.name].filter(Boolean).join(' / ')}</div>
- <div className="manageBody">
- <form id="table-form" onSubmit={submit} hidden={!!review}>
- {kind==='database'&&data&&<DatabaseFields target={target} value={data.setting}/>}
- {task==='rename'&&!mongo&&<label className="bar">Operation<select value={kind} onChange={e=>setKind(e.target.value as 'rename'|'add'|'column')}><option value="rename">Rename table</option><option value="add">Add column</option><option value="column">Rename column</option></select></label>}
- {(kind==='dropColumn'||kind==='column')&&<label className="bar">Column<select name="column"><Options values={names}/></select></label>}
- {kind==='dropColumn'&&names.length===1&&<p>Keep at least one column.</p>}
- {['create','column','rename','duplicate'].includes(kind)&&<label className="bar">Name<input key={kind} required name="name" defaultValue={kind==='duplicate'?item!.name+'_copy':kind==='rename'?item?.name:''} placeholder={mongo?'Collection name':kind==='column'?'New column name':'New table name'}/></label>}
- {kind==='add'&&<Columns target={target} columns={columns} set={setColumns}/>}
- {kind==='duplicate'&&<><label className="bar">Copy<select name="copy"><option value="schema">Structure only</option><option value="data">Columns and rows</option></select></label><small>Structure copies omit foreign keys and triggers. Serial defaults can share a sequence. Data copies omit keys, indexes and constraints.</small></>}
- {kind==='import'&&data&&<CSV names={names} onData={setData}/>}
- {(kind==='index'||kind==='foreign')&&<>
- {data?.rows.map(([label,definition,type])=><section key={label}><div className="bar"><strong>{label}</strong>{type==='constraint'?<small>Managed by constraint</small>:<button type="button" className="button" onClick={()=>prepare({kind:kind==='index'?'dropIndex':'dropForeign',name:label})}>Drop</button>}</div><pre>{definition}</pre></section>)}
- {data&&!data.rows.length&&<small>No entries found.</small>}
- <h3>{kind==='index'?'Create index':'Add foreign key'}</h3><label className="bar">Name<input name="name" required placeholder={kind==='index'?'Index name':'Constraint name'}/></label>
- {kind==='index'?<><label><input type="checkbox" name="unique"/> Unique</label><small>{ordered.join(' → ')||'Select columns in index order.'}</small><div className="checks">{names.map(n=><label key={n} className="bar"><input type="checkbox" checked={ordered.includes(n)} onChange={e=>order(e.target.checked?[...ordered,n]:ordered.filter(x=>x!==n))}/>{n}</label>)}</div></>:<>
- <label className="bar">Local column<select name="column"><Options values={names}/></select></label>
- <label className="bar">Referenced table<select value={reference} onChange={e=>select(e.target.value)}><Options values={options.map(o=>o.name)}/></select></label>
- <label className="bar">Referenced column<select key={reference} name="target"><Options values={referenced.data?.fields??[]}/></select></label></>}
- </>}
- </form>
- {review&&!loadError&&<><ReviewPlan value={review}/>{review.confirm&&<label className="bar">Type {review.confirm} to confirm<input autoFocus placeholder="Type the exact name" value={typed} onChange={e=>type(e.target.value)}/></label>}</>}
- </div>
- <div className="danger">{error||loadError||referenced.error}</div>
- <div className="bar"><button type="button" className="button" disabled={busy} onClick={()=>{if(!review||dropping)app.close();else{fail('');show(undefined)}}}>{review?'Back':'Cancel'}</button>
- {review?<button className={'button '+(review.confirm?'destructive':'primary')} disabled={busy||!data||!!review.confirm&&review.confirm!==typed} onClick={commit}>{review.confirm?'Confirm drop':kind==='import'?'Import rows':review.change.kind==='alias'?'Save display name':'Apply changes'}</button>:<button className="button primary" form="table-form" disabled={!ready}>Review</button>}</div>
- </Dialog>
 }

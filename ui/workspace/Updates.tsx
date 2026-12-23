@@ -113,8 +113,8 @@ export const UpdateDialog=observer(function UpdateDialog(){
  const info=updates.available
  const percent=updatePercent(updates.progress)
  const stage=updates.progress?.stage
- return <Dialog id="update-dialog" title={info?`Update available: v${info.version}`:'Updates'} busy={updates.installing}>
-  <div className="update-body">
+ return <Dialog id="update-dialog" title={info?`Update available: v${info.version}`:'Updates'} busy={updates.installing}><div className="dialog-form">
+  <div className="form-body">
    {info?<p className="update-versions">Current version <strong>v{info.currentVersion}</strong> → New version <strong>v{info.version}</strong></p>:<p>No pending update found.</p>}
    {info?.body&&<pre className="update-notes">{info.body}</pre>}
    {updates.installing&&<div className="update-progress">
@@ -126,12 +126,11 @@ export const UpdateDialog=observer(function UpdateDialog(){
    </div>}
    {updates.error&&<small className="danger">{updates.error}</small>}
   </div>
-  <div className="bar update-actions">
-   {info&&<button className="button" disabled={updates.installing} onClick={()=>updates.skip(info.version)}>Skip this version</button>}
-   <span style={{flex:1}}/>
+  <div className="dialog-actions">
+   {info&&<button className="button aside" disabled={updates.installing} onClick={()=>updates.skip(info.version)}>Skip this version</button>}
    <button className="button" disabled={updates.installing} onClick={app.close}>Later</button>
    {info&&<button className="button primary" disabled={updates.installing} onClick={()=>void updates.install()}>{updates.installing?'Updating…':'Update & restart'}</button>}
-  </div>
+  </div></div>
  </Dialog>
 })
 
@@ -139,14 +138,12 @@ export const UpdatesSettings=observer(function UpdatesSettings(){
  return <div className="settings">
   <h3>Updates</h3>
   <p className="update-meta">Installed version: <strong>{updates.version?'v'+updates.version:'Unknown (dev/web)'}</strong></p>
-  <label className="bar"><input type="checkbox" checked={updates.autoCheck} onChange={e=>updates.setAutoCheck(e.target.checked)}/>Check for updates automatically</label>
+  <label className="toggle"><input type="checkbox" checked={updates.autoCheck} onChange={e=>updates.setAutoCheck(e.target.checked)}/>Check for updates automatically</label>
   {updates.status&&<p className="update-meta">{updates.status}{updates.checkedAt&&` (checked at ${updates.checkedAt})`}</p>}
   {updates.error&&<small className="danger">{updates.error}</small>}
   <div className="bar">
    <button className="button" disabled={updates.checking||updates.installing} onClick={()=>void updates.check(true)}>{updates.checking?'Checking…':'Check for updates'}</button>
    {updates.available&&<button className="button primary" onClick={()=>app.modal=<UpdateDialog/>}>View update v{updates.available.version}</button>}
-   <span style={{flex:1}}/>
-   <button className="button" onClick={app.close}>Done</button>
   </div>
  </div>
 })

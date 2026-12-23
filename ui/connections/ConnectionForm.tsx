@@ -76,7 +76,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  try{if(await app.forget(p))app.close()}catch(e){say({tone:'err',text:'We couldn’t remove this connection.',detail:message(e)})}finally{setBusy(false)}
  }
  return <Dialog id="connection-dialog" title={p?'Edit connection':'Connect a database'} busy={busy}>
- <form id="connection-form" ref={form} onInput={edited} onInvalid={e=>{const more=(e.target as HTMLElement).closest('details');if(more)more.open=true}} onSubmit={e=>{e.preventDefault();void submit(true)}}>
+ <form className="dialog-form" id="connection-form" ref={form} onInput={edited} onInvalid={e=>{const more=(e.target as HTMLElement).closest('details');if(more)more.open=true}} onSubmit={e=>{e.preventDefault();void submit(true)}}>
  <div className="form-body">
  <div id="driver-options">{(Object.keys(engines) as Driver[]).map(d=><button type="button" key={d} className="driver-card" aria-pressed={d===driver} onClick={()=>pick(d)}><Icon name={d} className={'driver-icon '+d}/><span>{engines[d].name}</span></button>)}</div>
  {!p&&<p>Fill in what you know, or ask whoever set up the database.</p>}
@@ -99,8 +99,8 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  </div>
  <div id="form-feedback" data-tone={feedback?.tone} role="status">{feedback&&<><strong>{feedback.text}</strong>{feedback.detail&&<Fold title="Technical details"><code>{feedback.detail}</code></Fold>}</>}</div>
  <div className="dialog-actions">
- {p&&<button type="button" className="button danger" id="remove" disabled={busy} onClick={remove}>Remove</button>}
- <button type="button" id="test" className="button" disabled={busy} onClick={()=>submit(false)}>Test connection</button>
+ {p&&<button type="button" className="button danger aside" id="remove" disabled={busy} onClick={remove}>Remove</button>}
+ <button type="button" id="test" className={'button'+(p?'':' aside')} disabled={busy} onClick={()=>submit(false)}>Test connection</button>
  <button className="button primary" id="save" disabled={busy}>{busy?'Connecting…':'Save & connect'}</button></div>
  </form></Dialog>
 }

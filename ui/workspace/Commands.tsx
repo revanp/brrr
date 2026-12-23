@@ -23,11 +23,11 @@ export const History=observer(function History(){
  t.operation=e.operation;t.sort=e.sort;t.limit=e.limit
  }catch(err){fail(message(err))}
  }
- return <Dialog title="Query history" kind="query-history"><div className="bar"><input autoFocus value={search} placeholder="Search query, database or connection" onChange={e=>set(e.target.value)}/><button className="button" disabled={!app.history.length} onClick={()=>app.history.splice(0)}>Clear history</button></div>
+ return <Dialog title="Query history" kind="wide"><div className="dialog-form"><div className="dialog-bar"><input value={search} placeholder="Search query, database or connection" onChange={e=>set(e.target.value)}/></div>
  <div className="historyList">{error&&<small className="danger">{error}</small>}{!entries.length&&<small>{app.history.length?'No matches':'Run a query to see it here.'}</small>}
  {entries.map((e,i)=><section key={i}><div className="bar"><strong>{[e.profile.name,e.database,e.profile.driver==='mongo'&&e.item?.name].filter(Boolean).join(' / ')}</strong>{e.time}</div><pre>{e.query}</pre><div className="bar">{e.status}
  <button className="button" onClick={()=>navigator.clipboard.writeText(e.query)}>Copy</button>
- <button className="button" disabled={app.profiles.get(e.profile.id)!==e.profile||!e.profile.connected||!e.profile.databases.includes(e.database)} onClick={()=>open(e)}>Open in new tab</button></div></section>)}</div><div className="bar">Last 100 runs · This session only</div></Dialog>
+ <button className="button" disabled={app.profiles.get(e.profile.id)!==e.profile||!e.profile.connected||!e.profile.databases.includes(e.database)} onClick={()=>open(e)}>Open in new tab</button></div></section>)}</div><div className="dialog-actions"><small className="aside">The last 100 runs. Cleared when you close Brrr.</small><button className="button" disabled={!app.history.length} onClick={()=>app.history.splice(0)}>Clear history</button></div></div></Dialog>
 })
 
 export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
@@ -45,8 +45,8 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
  useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])
  function pick(i:number){if(choices[i]){app.close();void invoke(choices[i][1])}}
- return <Dialog title="Command palette" kind="palette"><div className="bar"><Icon name="search"/><input autoFocus placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
+ return <Dialog title="Command palette" kind="wide palette"><div className="dialog-form"><div className="dialog-bar"><Icon name="search"/><input placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
  if(e.key==='Enter')pick(index)
  if(choices.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set((index+choices.length+(e.key==='ArrowDown'?1:-1))%choices.length)}
- }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p?.name}</span></div></Dialog>
+ }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="dialog-actions"><small className="aside">↑ ↓ to move, ↵ to open</small><small>{p?.name}</small></div></div></Dialog>
 })

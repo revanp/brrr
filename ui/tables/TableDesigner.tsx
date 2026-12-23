@@ -1,15 +1,17 @@
-import {useCallback,useLayoutEffect,useRef,type ReactNode} from 'react'
+import {useCallback,useEffect,useLayoutEffect,useRef,type ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import type {Entity} from '../../shared/api'
-import {get,message} from '../api'
+import {ask,get,message} from '../api'
 import {Code} from '../editor/Editor'
 import {Icon,Tool} from '../Icon'
 import {fieldTypes} from '../schema'
 import {app,type Tab} from '../workspace/model'
 import {Combo} from './Combo'
-import {Choice} from './CreateForm'
+import {Choice} from './ActionForm'
+import {createTable,loadDesign,original,prepareChanges} from './changes'
 import {Options,useLoad} from './Fields'
-import {newField,Problem,removeField,sections,SELF,statements,type Design,type Foreign} from './design'
+import {alterations,newField,removeField,sections,SELF,statements,type Design,type Foreign,type Row} from './design'
+import {SaveTable} from './SaveTable'
 
 interface Facts {owner:string;owners:string[];tablespaces:string[];functions:string[];types:string[];methods:string[];engines:string[];charsets:string[];collations:[string,string][]}
 const none:Facts={owner:'',owners:[],tablespaces:[],functions:[],types:[],methods:[],engines:[],charsets:[],collations:[]}
@@ -26,43 +28,10 @@ async function facts(t:Tab):Promise<Facts>{
  const [engines,collations]=await Promise.all([query("SELECT ENGINE FROM information_schema.ENGINES WHERE SUPPORT IN ('YES','DEFAULT') ORDER BY SUPPORT='DEFAULT' DESC, 1"),query('SELECT COLLATION_NAME, CHARACTER_SET_NAME FROM information_schema.COLLATIONS WHERE CHARACTER_SET_NAME IS NOT NULL ORDER BY 2, 1')])
  return {...none,engines:engines.map(r=>r[0]),collations:collations as [string,string][],charsets:[...new Set(collations.map(r=>r[1]))]}
 }
-export async function createTable(t:Tab){
- const d=t.design,{profile:p,database:db}=t
- if(!d||t.loading)return
- t.error=''
- try{
- const list=statements(p.driver as 'postgres'|'mysql',db,d)
- t.loading=true
- const run=(query:string)=>get('query',{connection:p.id,database:db,query})
- // PostgreSQL runs statements sent together as one transaction, so a failure leaves nothing behind.
- if(p.driver==='postgres')await run(list.join('\n'))
- else for(const sql of list){
- const table=!d.created
- await run(sql)
- if(table)d.created=true
- else d.triggers.shift()
- }
- }catch(e){
- t.loading=false;t.error=message(e)
- if(e instanceof Problem)t.section=e.section
- else if(d.created)t.section='triggers'
- return
- }
- t.loading=false
- const name=d.name.trim(),schema=p.driver==='postgres'?d.schema.trim():undefined
- app.filter='';app.remove([t])
- try{
- await p.load(db)
- const item=p.objects.get(db)?.find(o=>o.name===name&&(schema===undefined||o.schema===schema))
- if(item)app.open(p,db,item)
- app.toast(name+' was created.')
- }catch(e){app.toast('Created. Refresh explorer: '+message(e))}
-}
-
 type Cell<T>=[label:string,width:number,render:(row:T)=>ReactNode]
 type TextKeys<T>={[K in keyof T]:T[K] extends string?K:never}[keyof T]
-function text<T,K extends TextKeys<T>>(row:T,key:K,label:string,placeholder='',code=false){
- return <input className={code?'code':undefined} aria-label={label} placeholder={placeholder} autoComplete="off" spellCheck={false} value={row[key] as string} onChange={e=>{row[key]=e.target.value as T[K]}}/>
+function text<T,K extends TextKeys<T>>(row:T,key:K,label:string,placeholder='',code=false,disabled=false){
+ return <input disabled={disabled} className={code?'code':undefined} aria-label={label} placeholder={placeholder} autoComplete="off" spellCheck={false} value={row[key] as string} onChange={e=>{row[key]=e.target.value as T[K]}}/>
 }
 function pick<T,K extends TextKeys<T>>(row:T,key:K,label:string,options:[string,string][]){
  return <select aria-label={label} value={row[key] as string} onChange={e=>{row[key]=e.target.value as T[K]}}>{options.map(([value,name])=><option key={value} value={value}>{name}</option>)}</select>
@@ -76,9 +45,9 @@ const Rows=observer(function Rows<T extends object>({list,cells,noun,about,creat
  }
  return <><p className="design-about">{about}</p>
  {!!list.length&&<table style={{minWidth:cells.reduce((n,c)=>n+c[1],move?96:40)}}><thead><tr>{cells.map(([label,width])=><th key={label} style={{width}}>{label}</th>)}<th style={{width:move?96:40}}><span className="sr-only">Actions</span></th></tr></thead>
- <tbody ref={body}>{list.map((row,i)=><tr key={i}>{cells.map(([label,,render])=><td key={label}>{render(row)}</td>)}
+ <tbody ref={body}>{list.map((row,i)=>{const raw=(row as Row).raw;return <tr key={i}>{raw?<><td>{cells[0][2](row)}</td><td colSpan={cells.length-1}><code className="raw" title="The form can’t show everything in this one, so you can only rename or remove it.">{raw}</code></td></>:cells.map(([label,,render])=><td key={label}>{render(row)}</td>)}
  <td><div className="row-tools">{move&&<><Tool name="up" title={'Move '+noun+' '+(i+1)+' up'} disabled={!i} onClick={()=>{list.splice(i-1,0,...list.splice(i,1))}}/><Tool name="down" title={'Move '+noun+' '+(i+1)+' down'} disabled={i===list.length-1} onClick={()=>{list.splice(i+1,0,...list.splice(i,1))}}/></>}
- <Tool name="x" title={'Remove '+noun+' '+(i+1)} onClick={()=>{if(remove)remove(row);else list.splice(i,1)}}/></div></td></tr>)}</tbody></table>}
+ <Tool name="x" title={'Remove '+noun+' '+(i+1)} onClick={()=>{if(remove)remove(row);else list.splice(i,1)}}/></div></td></tr>})}</tbody></table>}
  <button type="button" className="button" id="add-row" onClick={add}><Icon name="plus"/>Add {noun}</button></>
 }) as <T extends object>(props:{list:T[];cells:Cell<T>[];noun:string;about:string;create:()=>T;remove?:(row:T)=>void;move?:boolean})=>ReactNode
 const Chips=observer(function Chips({value,options,label}:{value:string[];options:[string,string][];label:string}){
@@ -103,30 +72,42 @@ const Target=observer(function Target({t,row,own}:{t:Tab;row:Foreign;own:[string
  if(error)return <small className="danger">{error}</small>
  return <Chips label="referenced field" value={row.target} options={table===SELF?own:data?.table===table?data.names.map(n=>[n,n]):[]}/>
 })
+async function save(t:Tab){
+ const changes=await prepareChanges(t)
+ if(changes)app.modal=<SaveTable t={t} changes={changes}/>
+}
+async function reload(t:Tab){
+ if(!t.unsaved||await ask('Discard your changes to '+t.object!.name+'?'))await loadDesign(t)
+}
 export const TableDesigner=observer(function TableDesigner({t}:{t:Tab}){
- const d=t.design!,{profile:p,database:db}=t,mysql=p.driver==='mysql',driver=mysql?'mysql':'postgres'
+ useEffect(()=>{if(!t.design)void loadDesign(t)},[t])
+ if(t.design)return <Designer t={t} d={t.design}/>
+ return <div className="designer"><p className="tree-note">{t.error||'Reading the table…'}{t.error&&<button onClick={()=>void loadDesign(t)}>Try again</button>}</p></div>
+})
+const Designer=observer(function Designer({t,d}:{t:Tab;d:Design}){
+ const edit=d.was,{profile:p,database:db}=t,mysql=p.driver==='mysql',driver=mysql?'mysql':'postgres'
  const {data:known=none,error:factsError}=useLoad(useCallback(()=>facts(t),[t]))
  const name=useRef<HTMLInputElement>(null)
- useLayoutEffect(()=>{if(!d.name)name.current!.focus()},[d])
+ useLayoutEffect(()=>{if(!d.name&&!d.was)name.current!.focus()},[d])
  const own=d.fields.map((f):[string,string]=>[f.id,f.name])
  const chips=(row:{columns:string[]})=><Chips label="field" value={row.columns} options={own}/>
  const tables=(p.objects.get(db)??[]).filter(o=>o.kind.toLowerCase()==='base table')
  const schemas=[...new Set([d.schema,...p.schemas.get(db)??[]])]
  const count=(key:string)=>{const list=d[key as keyof Design];return Array.isArray(list)?list.length:key==='comment'&&d.comment.trim()?1:key==='options'?Object.values(d.options).filter(Boolean).length:0}
- function preview(){try{return {sql:statements(driver,db,d).join('\n\n'),problem:''}}catch(e){return {sql:'',problem:message(e)}}}
- const option=(key:keyof Design['options'],label:string,values:string[],initial?:string,hint?:string)=><Choice key={key==='collation'?key+d.options.charset:key} name={key} label={label} values={values} initial={initial} hint={hint} disabled={false} value={d.options[key]} onChange={v=>{d.options[key]=v;if(key==='charset')d.options.collation=undefined}}/>
- const number=(key:'fill'|'start',label:string,placeholder:string,hint:string)=><label>{label}<input name={key} inputMode="numeric" placeholder={placeholder} value={d.options[key]??''} onChange={e=>{d.options[key]=e.target.value||undefined}}/><small>{hint}</small></label>
+ function preview(){try{return {sql:(edit?alterations(driver,db,original(t),d).steps.map(x=>x.sql):statements(driver,db,d)).join('\n\n'),problem:''}}catch(e){return {sql:'',problem:message(e)}}}
+ const option=(key:keyof Design['options'],label:string,values:string[],initial?:string,hint?:string)=><Choice key={key==='collation'?key+d.options.charset:key} name={key} label={label} values={values} initial={edit?edit.options[key]??initial:initial} none={edit?'Unchanged':'Default'} hint={hint} disabled={false} value={d.options[key]} onChange={v=>{d.options[key]=v;if(key==='charset')d.options.collation=undefined}}/>
+ const number=(key:'fill'|'start',label:string,placeholder:string,hint:string)=><label>{label}<input name={key} inputMode="numeric" placeholder={edit?.options[key]??placeholder} value={d.options[key]??''} onChange={e=>{d.options[key]=e.target.value||undefined}}/><small>{hint}</small></label>
  const actions:[string,string][]=[['','No action'],...same('CASCADE','RESTRICT'),['SET NULL','Set null'],...(mysql?[]:[['SET DEFAULT','Set default']] as [string,string][])]
  function body(){
  switch(t.section){
- case 'fields':return <Rows list={d.fields} noun="field" move about="Type a default the way SQL expects it, so text needs quotes: 'draft'." create={()=>newField({type:mysql?'varchar(255)':'text'})} remove={f=>removeField(d,f)} cells={[
+ case 'fields':return <Rows list={d.fields} noun="field" move={!edit||mysql} about="Type a default the way SQL expects it, so text needs quotes: 'draft'." create={()=>newField({type:mysql?'varchar(255)':'text'})} remove={f=>removeField(d,f)} cells={[
  ['Name',150,f=>text(f,'name','Field name','name')],
- ['Type',150,f=><Combo label="Type" placeholder="Type" value={f.type} onChange={v=>{f.type=v}} options={[...known.types,...fieldTypes[driver]]}/>],
- ['Key',44,f=><input type="checkbox" aria-label="Primary key" checked={f.key} onChange={e=>{f.key=e.target.checked}}/>],
- ['Not null',62,f=><input type="checkbox" aria-label="Not null" checked={f.key||f.required} disabled={f.key} onChange={e=>{f.required=e.target.checked}}/>],
- ['Auto',46,f=><input type="checkbox" aria-label="Auto increment" title="Counts up by itself" checked={f.auto} onChange={e=>{f.auto=e.target.checked}}/>],
- ['Default',130,f=>text(f,'value','Default',f.auto?'automatic':'none',true)],
- ['Comment',140,f=>text(f,'comment','Comment')]]}/>
+ ['Type',150,f=>f.locked?<input className="code" aria-label="Type" disabled title={f.locked} value={f.locked}/>:<Combo label="Type" placeholder="Type" value={f.type} onChange={v=>{f.type=v}} options={[...known.types,...fieldTypes[driver]]}/>],
+ ['Key',44,f=><input type="checkbox" aria-label="Primary key" checked={f.key} disabled={!!f.locked} onChange={e=>{f.key=e.target.checked}}/>],
+ ['Not null',62,f=><input type="checkbox" aria-label="Not null" checked={f.key||f.required} disabled={f.key||!!f.locked} onChange={e=>{f.required=e.target.checked}}/>],
+ ['Auto',46,f=><input type="checkbox" aria-label="Auto increment" title="Counts up by itself" checked={f.auto} disabled={!!f.locked} onChange={e=>{f.auto=e.target.checked}}/>],
+ ['Default',130,f=>text(f,'value','Default',f.auto?'automatic':'none',true,!!f.locked)],
+ ['Comment',140,f=>text(f,'comment','Comment','',false,mysql&&!!f.locked)]]}/>
  case 'indexes':return <Rows list={d.indexes} noun="index" about="Indexes speed up searching and sorting. Leave the name blank and the server picks one." create={()=>({name:'',kind:'',columns:[],method:'',where:''})} cells={[
  ['Name',150,x=>text(x,'name','Index name','automatic')],['Fields',220,chips],
  ['Kind',110,x=>pick(x,'kind','Kind',[['','Normal'],...same('UNIQUE',...(mysql?['FULLTEXT','SPATIAL']:[]))])],
@@ -153,24 +134,26 @@ export const TableDesigner=observer(function TableDesigner({t}:{t:Tab}){
  :[['For each',104,x=>pick(x,'level','For each',same('ROW','STATEMENT'))],['Condition',140,x=>text(x,'when','Condition','always',true)],['Function',190,x=><Combo label="Function" placeholder="schema.function()" value={x.action} onChange={v=>{x.action=v}} options={known.functions}/>]] as Cell<Design['triggers'][number]>[])]}/></>
  case 'options':return <div className="design-form">{mysql?<>
  {option('engine','Engine',known.engines,known.engines[0],'Brrr can only edit rows and import files on InnoDB.')}{number('start','Start counting from','1','The first automatic number.')}
- {option('charset','Character set',known.charsets,undefined,'The default comes from the database.')}{option('collation','Collation',known.collations.filter(c=>!d.options.charset||c[1]===d.options.charset).map(c=>c[0]),undefined,'How text is sorted and compared.')}
+ {option('charset','Character set',known.charsets,undefined,edit?'For new fields. Existing ones keep theirs.':'The default comes from the database.')}{option('collation','Collation',known.collations.filter(c=>!d.options.charset||c[1]===d.options.charset).map(c=>c[0]),undefined,'How text is sorted and compared.')}
  {option('format','Row format',['DYNAMIC','COMPACT','COMPRESSED','REDUNDANT'])}</>:<>
  {option('owner','Owner',known.owners,known.owner)}{option('tablespace','Tablespace',known.tablespaces,undefined,'Where the data is stored on disk.')}
- {option('storage','Storage',['UNLOGGED'],'LOGGED','Unlogged tables are faster, but lose their rows after a crash.')}{number('fill','Fill factor','100','Percent. Lower leaves room for updates.')}</>}</div>
+ {option('storage','Storage',edit?['LOGGED','UNLOGGED'].filter(x=>x!==edit.options.storage):['UNLOGGED'],'LOGGED','Unlogged tables are faster, but lose their rows after a crash.')}{number('fill','Fill factor','100','Percent. Lower leaves room for updates.')}</>}</div>
  case 'comment':return <div className="design-form wide"><label>Comment<textarea name="comment" rows={5} placeholder="What is this table for?" value={d.comment} onChange={e=>{d.comment=e.target.value}}/><small>Saved in the database, so everyone who uses it can read it.</small></label></div>
  case 'sql':{
  const {sql,problem}=preview()
- return problem?<p className="design-about">{problem} Then the SQL shows up here.</p>:<><div className="bar"><p className="design-about">This is what Create table will run.</p><button type="button" className="button" onClick={()=>void navigator.clipboard.writeText(sql).then(()=>app.toast('SQL copied'))}>Copy</button><button type="button" className="button" id="sql-tab" onClick={()=>app.add(p,db,undefined,sql,(d.name.trim()||'New table')+'.sql')}>Open in a query tab</button></div><Code driver={driver} text={sql}/></>
+ return problem?<p className="design-about">{problem} Then the SQL shows up here.</p>:!sql?<p className="design-about">You haven’t changed anything yet.</p>:<><div className="bar"><p className="design-about">This is what {edit?'Save changes':'Create table'} will run.</p><button type="button" className="button" onClick={()=>void navigator.clipboard.writeText(sql).then(()=>app.toast('SQL copied'))}>Copy</button><button type="button" className="button" id="sql-tab" onClick={()=>app.add(p,db,undefined,sql,(d.name.trim()||'New table')+'.sql')}>Open in a query tab</button></div><Code driver={driver} text={sql}/></>
  }
  }
  }
  return <div className="designer" onInput={()=>{if(!d.created)t.error=''}}>
  <div className="design-head"><div className="crumbs"><Icon name="database"/><strong id="database-name">{app.alias(p,db)}</strong></div>
  {!mysql&&<select name="schema" aria-label="Schema" title="Schema" disabled={d.created} value={d.schema} onChange={e=>{d.schema=e.target.value}}><Options values={schemas}/></select>}
- <input ref={name} name="name" aria-label="Table name" placeholder="Table name" autoComplete="off" spellCheck={false} disabled={d.created} value={d.name} onChange={e=>{d.name=e.target.value;t.label=e.target.value.trim()||'New table'}}/>
- <button className="button primary" id="create-table" disabled={t.loading||!p.connected} onClick={()=>void createTable(t)}>{t.loading?'Creating…':d.created?'Finish':'Create table'}</button></div>
+ <input ref={name} name="name" aria-label="Table name" placeholder="Table name" autoComplete="off" spellCheck={false} disabled={d.created} value={d.name} onChange={e=>{d.name=e.target.value;if(!edit)t.label=e.target.value.trim()||'New table'}}/>
+ {edit&&<Tool name="refresh" id="reload-table" title="Reload from the server" disabled={t.loading||!p.connected} onClick={()=>void reload(t)}/>}
+ {edit?<button className="button primary" id="save-table" disabled={t.loading||!p.connected||!t.unsaved} onClick={()=>void save(t)}>{t.loading?'Working…':'Save changes'}</button>
+ :<button className="button primary" id="create-table" disabled={t.loading||!p.connected} onClick={()=>void createTable(t)}>{t.loading?'Creating…':d.created?'Finish':'Create table'}</button>}</div>
  <div className="design-sections" role="tablist">{sections[driver].map(([key,label])=><button key={key} role="tab" data-section={key} aria-selected={t.section===key} onClick={()=>{t.section=key}}>{label}{count(key)>0&&<small>{count(key)}</small>}</button>)}</div>
- {t.error&&<div id="design-error" role="alert"><strong>{d.created?'The table is ready, but a trigger failed. Fix or remove it, then finish.':'We couldn’t create the table yet.'}</strong><span>{t.error}</span></div>}
+ {t.error&&<div id="design-error" role="alert"><strong>{edit?'We couldn’t save everything yet.':d.created?'The table is ready, but a trigger failed. Fix or remove it, then finish.':'We couldn’t create the table yet.'}</strong><span>{t.error}</span></div>}
  {factsError&&<small className="design-about">We couldn’t load every option from the server. You can still type them.</small>}
  <fieldset className="design-body" key={t.section} disabled={t.loading||d.created&&t.section!=='triggers'&&t.section!=='sql'}>{body()}</fieldset></div>
 })

@@ -1,33 +1,5 @@
 import type { Driver } from '../shared/api';
 
-// Keep identifiers separate from the fixed choices used for SQL syntax.
-export const types = {
-  postgres: [
-    'integer',
-    'bigint',
-    'text',
-    'varchar(255)',
-    'boolean',
-    'numeric',
-    'date',
-    'timestamp',
-    'timestamptz',
-    'uuid',
-    'jsonb',
-  ],
-  mysql: [
-    'int',
-    'bigint',
-    'varchar(255)',
-    'text',
-    'boolean',
-    'decimal(18,2)',
-    'date',
-    'datetime',
-    'timestamp',
-    'json',
-  ],
-};
 // Suggestions for the table designer, which also accepts any other type.
 export const fieldTypes = {
   postgres: ['bigint', 'integer', 'smallint', 'text', 'varchar(255)', 'char(10)', 'boolean', 'numeric(12,2)', 'real', 'double precision', 'date', 'time', 'timestamp', 'timestamptz', 'interval', 'uuid', 'jsonb', 'json', 'bytea', 'inet', 'text[]', 'integer[]', 'tstzrange', 'daterange'],
@@ -41,18 +13,13 @@ export const systemDatabases = {
   mongo: ['admin', 'config', 'local'],
 } as Record<Driver, string[]>;
 
-export interface Column {name:string;type:string;required?:boolean;key?:boolean}
 export interface DatabaseOptions {owner?:string;encoding?:string;collation?:string;ctype?:string}
 export type Change={schema?:string;original?:string;name:string}&(
- {kind:'add';columns:Column[]}|
- {kind:'index';columns:string[];unique:boolean}|
- {kind:'foreign';column:string;reference:string;target:string}|
- {kind:'column'|'dropColumn';column:string}|
  {kind:'duplicate';data:boolean}|
  {kind:'createDatabase';collection?:string;options?:DatabaseOptions}|
  {kind:'createSchema';owner?:string}|
- {kind:'create'|'dropDatabase'|'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
-export function identifier(driver:keyof typeof types,value:unknown) {
+ {kind:'create'|'dropDatabase'|'dropSchema'|'drop'|'database'|'rename'})
+export function identifier(driver:'postgres'|'mysql',value:unknown) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
   if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/.test(value))
@@ -61,7 +28,7 @@ export function identifier(driver:keyof typeof types,value:unknown) {
     throw Error('Identifier is too long.');
   return quote + value.replaceAll(quote, quote + quote) + quote;
 }
-export function schemaStatement(driver:keyof typeof types, db:string, change:Change) {
+export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Change) {
   const mysql = driver === 'mysql';
   const id = (value: unknown) => identifier(driver, value);
   const { kind, name, original, schema } = change;
@@ -85,6 +52,7 @@ export function schemaStatement(driver:keyof typeof types, db:string, change:Cha
   }
   if (kind === 'createSchema')
     return 'CREATE SCHEMA ' + id(name) + (change.owner ? ' AUTHORIZATION ' + id(change.owner) : '') + ';';
+  if (kind === 'dropSchema') return 'DROP SCHEMA ' + id(name) + ';';
   if (kind === 'dropDatabase') return 'DROP DATABASE ' + id(name) + ';';
   if (kind === 'database') {
     if (mysql) {
@@ -96,15 +64,9 @@ export function schemaStatement(driver:keyof typeof types, db:string, change:Cha
     return 'ALTER DATABASE ' + id(db) + ' CONNECTION LIMIT ' + name + ';';
   }
   const table = id(mysql ? db : schema) + '.' + id(original ?? name);
-  function definition(c:Column) {
-    if (!types[driver].includes(c.type)) throw Error('Choose a column type.');
-    return id(c.name) + ' ' + c.type + (c.required || c.key ? ' NOT NULL' : '');
-  }
   switch (kind) {
     case 'drop':
       return 'DROP TABLE ' + table + ';';
-    case 'dropColumn':
-      return 'ALTER TABLE ' + table + ' DROP COLUMN ' + id(change.column) + ';';
     case 'duplicate': {
       const destination = id(mysql ? db : schema) + '.' + id(name);
       if (name === original) throw Error('Choose a new table name.');
@@ -113,45 +75,6 @@ export function schemaStatement(driver:keyof typeof types, db:string, change:Cha
         'CREATE TABLE ' + destination + (mysql ? ' LIKE ' + table : ' (LIKE ' + table + ' INCLUDING ALL)') + ';'
       );
     }
-    case 'index':
-      if (!change.columns?.length) throw Error('Select at least one column.');
-      return (
-        'CREATE ' +
-        (change.unique ? 'UNIQUE ' : '') +
-        'INDEX ' +
-        id(name) +
-        ' ON ' +
-        table +
-        ' (' +
-        change.columns.map(id).join(', ') +
-        ');'
-      );
-    case 'dropIndex':
-      return 'DROP INDEX ' + (mysql ? id(name) + ' ON ' + table : id(schema) + '.' + id(name)) + ';';
-    case 'foreign':
-      return (
-        'ALTER TABLE ' +
-        table +
-        ' ADD CONSTRAINT ' +
-        id(name) +
-        ' FOREIGN KEY (' +
-        id(change.column) +
-        ') REFERENCES ' +
-        id(mysql ? db : schema) +
-        '.' +
-        id(change.reference) +
-        ' (' +
-        id(change.target) +
-        ');'
-      );
-    case 'dropForeign':
-      return 'ALTER TABLE ' + table + (mysql ? ' DROP FOREIGN KEY ' : ' DROP CONSTRAINT ') + id(name) + ';';
-    case 'rename':
-      return 'ALTER TABLE ' + table + ' RENAME TO ' + id(name) + ';';
-    case 'add':
-      return 'ALTER TABLE ' + table + ' ADD COLUMN ' + definition(change.columns[0]) + ';';
-    case 'column':
-      return 'ALTER TABLE ' + table + ' RENAME COLUMN ' + id(change.column) + ' TO ' + id(name) + ';';
     default:
       throw Error('Unknown table operation.');
   }

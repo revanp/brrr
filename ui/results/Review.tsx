@@ -23,13 +23,14 @@ export function Review({t}:{t:Tab}){
  t.draft=undefined;app.close();void t.preview(t.offset)
  }catch(e){fail(message(e));check(false)}finally{setBusy(false)}
  }
- return <Dialog title="Review changes" kind="review" busy={busy}><div className="reviewBody">
- <div className="current">{[t.profile.name,t.database,t.object?.schema,t.object?.name].filter(Boolean).join(' / ')}</div>
- {changes.map(({i,before,values})=><section key={i}><h3>{before?'Update record '+String(before.id??i+1):'Insert record'}</h3>
+ return <Dialog title="Review changes" kind="wide" busy={busy}><div className="dialog-form"><div className="form-body">
+ <p>Changes to <strong>{t.object?.name}</strong> in {[t.profile.name,t.database,t.object?.schema].filter(Boolean).join(' / ')}.</p>
+ {changes.map(({i,before,values})=><section key={i} className="grid-box"><h3>{before?'Update record '+String(before.id??i+1):'Insert record'}</h3>
  <Grid data={{columns:['Field','Before','After'],rows:Object.entries(values).map(([key,v])=>[key,before?.[key],v])}}/></section>)}
- {sql&&<><h3>SQL preview</h3><pre>{sql}</pre><label className="bar"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
- {error&&<p className="danger">{error}</p>}</div>
- <div className="bar"><button disabled={busy} className="button" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></Dialog>
+ {sql&&<><h3>SQL preview</h3><pre>{sql}</pre><label className="toggle"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
+ </div>
+ <div id="form-feedback" data-tone="err" role="status">{error&&<><strong>We couldn’t save these changes.</strong><code>{error}</code></>}</div>
+ <div className="dialog-actions"><button disabled={busy} className="button aside" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></div></Dialog>
 }
 export const Compare=observer(function Compare({t}:{t:Tab}){
  const a=t.checkpoint,b=t.result
@@ -37,8 +38,8 @@ export const Compare=observer(function Compare({t}:{t:Tab}){
  const [choice,choose]=useState('')
  const key=choice||(keys.includes('id')?'id':keys[0])
  const diff=a&&b?.columns?.length?compare(a,b,key):undefined
- return <Dialog title="Freeze & Compare" kind="compare"><div className="bar">
- {a?<><span>Baseline · {t.frozen} → Latest</span>Match by<select value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, then run your query again.'}
- <button className="button primary" disabled={!b?.columns?.length} onClick={()=>{t.freeze();app.close()}}>Save checkpoint</button></div>
- {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{diff.rows.length} changes</div></>:'Select a common column with unique values.'}</div>}</Dialog>
+ return <Dialog title="Freeze & Compare" kind="full"><div className="dialog-form"><div className="dialog-bar">
+ {a?<><span>Baseline · {t.frozen} → Latest</span><label htmlFor="match">Match by</label><select id="match" value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, run your query again, then come back here to see what changed.'}</div>
+ {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{diff.rows.length} changes</div></>:'Select a common column with unique values.'}</div>}
+ <div className="dialog-actions"><button className="button aside" onClick={app.close}>Close</button><button className="button primary" disabled={!b?.columns?.length} onClick={()=>{t.freeze();app.close()}}>Save checkpoint</button></div></div></Dialog>
 })
