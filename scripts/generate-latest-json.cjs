@@ -1,9 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// The updater looks up `{os}-{arch}-{installer}` first, then falls back to `{os}-{arch}`.
+// It rejects a payload that does not match how the app was installed on Linux.
 const TARGET_RULES = [
   { key: 'linux-x86_64', prefix: 'linux-x64-', suffixes: ['.AppImage'] },
+  { key: 'linux-x86_64-deb', prefix: 'linux-x64-', suffixes: ['.deb'] },
+  { key: 'linux-x86_64-rpm', prefix: 'linux-x64-', suffixes: ['.rpm'] },
   { key: 'windows-x86_64', prefix: 'windows-x64-', suffixes: ['.exe', '.msi'] },
+  { key: 'windows-x86_64-msi', prefix: 'windows-x64-', suffixes: ['.msi'] },
   { key: 'darwin-aarch64', prefix: 'macos-arm64-', suffixes: ['.app.tar.gz'] },
   { key: 'darwin-x86_64', prefix: 'macos-x64-', suffixes: ['.app.tar.gz'] },
 ];
