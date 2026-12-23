@@ -47,7 +47,7 @@ export async function apply(target:Target,review:Plan){
  related.forEach(t=>{t.object=undefined;t.mode='results';t.structure=undefined})
  if(app.active&&affected.includes(app.active)){
  const next=app.tabs.findLast(t=>!affected.includes(t)&&t.profile===p&&t.database===db)
- if(next)app.select(next);else app.add(p,db)
+ if(next)app.select(next)
  }
  app.remove(affected)
  }

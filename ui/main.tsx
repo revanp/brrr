@@ -8,6 +8,7 @@ import {History,Palette} from './workspace/Commands'
 import {prefs,Preferences,Shortcuts} from './workspace/Preferences'
 import {UpdateDialog,updates} from './workspace/Updates'
 import {Diagram} from './workspace/Diagram'
+import {NoTabs} from './workspace/NoTabs'
 import {Editor} from './editor/Editor'
 import {Results} from './results/Results'
 import {Compare} from './results/Review'
@@ -17,12 +18,12 @@ import {Icon,Tool} from './Icon'
 import {mac} from './api'
 
 function palette(){
- if(app.active)app.modal=<Palette t={app.active}/>
+ if(!app.welcome)app.modal=<Palette at={app.place} t={app.active}/>
  else document.getElementById('findProfile')?.focus()
 }
 function keys(e:KeyboardEvent){
  if(app.modal)return
- if(e.key==='Escape'&&app.active)app.welcome=false
+ if(e.key==='Escape'&&(app.active||app.last))app.welcome=false
  const target=e.target
  if(e.key==='/'&&target instanceof HTMLElement&&!target.isContentEditable&&!target.matches('input,textarea,select')){
  e.preventDefault();document.getElementById(app.welcome?'findProfile':'search')?.focus();return
@@ -41,7 +42,7 @@ function keys(e:KeyboardEvent){
 }
 const App=observer(function App(){
  const [collapsed,set]=useState(false)
- const t=app.active
+ const t=app.active,place=app.place
  function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
  useEffect(()=>{
  const suppressMenu=(e:MouseEvent)=>{
@@ -61,8 +62,8 @@ const App=observer(function App(){
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
  <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
- <div className="workspace"><Explorer/><main className="main">{t&&<><Editor t={t}/><Results key={t.id} t={t}/></>}</main></div>
- <footer className="statusbar"><span>{t&&<i className="online-dot"/>}<span id="connection-name">{t?.profile.name}</span><span className="connection-badge">{t?'Connected':'No connection'}</span>{t&&engines[t.profile.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t?.position}　 UTF-8　{t?.mongo?'MongoDB':'SQL Editor'}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
+ <div className="workspace"><Explorer/>{t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&<NoTabs at={place} search={palette}/>}</div>
+ <footer className="statusbar"><span>{place&&<i className="online-dot"/>}<span id="connection-name">{place?.profile.name}</span><span className="connection-badge">{place?'Connected':'No connection'}</span>{place&&engines[place.profile.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
  {app.welcome&&<Welcome/>}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)

@@ -1,4 +1,4 @@
-import {useState,useLayoutEffect,useRef,type ReactNode} from 'react'
+import {useState,useEffect,useLayoutEffect,useRef,type ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import type {Entity} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
@@ -78,6 +78,9 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const [collapsed,set]=useState<string[]>([])
  const [open,setOpen]=useState(selected)
  const expanded=open||(selected&&!p.objects.has(db))
+ const loaded=p.objects.has(db)
+ // Closing the database drops its objects, so fold the row instead of showing it as loading.
+ useEffect(()=>loaded?()=>{if(p.connected)setOpen(false)}:undefined,[loaded,p])
  const items=p.objects.get(db),groups=new Map<string,Entity[]>()
  for(const item of items??[]){
  if(!(item.schema+'.'+item.name).toLowerCase().includes(app.filter.toLowerCase()))continue
