@@ -45,6 +45,5 @@
 - **Secrets**: Never write database or SSH passwords to `connections.json` or logs. Secrets go through the OS keyring (`keyring` crate) with session-only fallback. `connections.json` holds only profile metadata and stays `0600`.
 - **SQL cell edits & imports**: Require a primary key (and InnoDB on MySQL). Run updates/imports in a single transaction; roll back the batch if the primary key and original edited values fail to match exactly one row.
 - **Destructive DDL**: Drop table/column/index/foreign key actions must never request automatic `CASCADE` and must keep exact-name confirmation.
-- **Studio Demo**: Demo data (`ui/demo.ts`) runs purely in memory and never touches real database connections or persistence.
 - **Execution limits**: Keep query/find limits (500 rows/documents per run), operation timeouts (30s), and CSV import limits (5 MiB, 5,000 rows, 256 columns) intact unless explicitly requested to change them.
 - **Release signing**: CI builds unsigned installers when `TAURI_SIGNING_PRIVATE_KEY` is absent; do not commit signing keys or hardcode updater secrets.

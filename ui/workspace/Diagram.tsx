@@ -4,15 +4,11 @@ import {get} from '../api'
 import {app,type Tab} from './model'
 import type {Diagram as Graph} from '../../shared/api'
 import {useLoad} from '../tables/Fields'
-import {demoData} from '../demo'
 export function Diagram({t}:{t:Tab}){
  const [zoom,set]=useState(1),canvas=useRef<HTMLDivElement>(null)
  const dbObjects=t.profile.objects.get(t.database)
  const schema=t.object?.schema||dbObjects?.[0]?.schema
- const {data,error}=useLoad(useCallback(async():Promise<Graph>=>{
- if(t.profile.demo)return (dbObjects??[]).map(o=>[o.name,demoData[o.name].columns.map(c=>[c,c.endsWith('id')?'integer':'text',c.endsWith('_id')?c.slice(0,-3)+'s':''])])
- return get('diagram',{...t.scope,schema})
- },[t,schema,dbObjects]))
+ const {data,error}=useLoad(useCallback(():Promise<Graph>=>get('diagram',{...t.scope,schema}),[t,schema,dbObjects]))
  const [lines,draw]=useState<{title:string;style:CSSProperties}[]>([])
  useLayoutEffect(()=>{
  if(!canvas.current||!data)return

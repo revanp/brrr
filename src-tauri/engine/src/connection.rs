@@ -118,19 +118,33 @@ pub fn build_rustls_config(settings: &Settings) -> Result<Option<Arc<ClientConfi
     Ok(Some(Arc::new(config)))
 }
 
+/// `tokio_postgres::Error` prints only its kind (such as "db error"); the reason is in its source.
+fn pg_message(error: &tokio_postgres::Error) -> String {
+    if let Some(db) = error.as_db_error() {
+        return db.message().to_string();
+    }
+    match std::error::Error::source(error) {
+        Some(source) => format!("{error}: {source}"),
+        None => error.to_string(),
+    }
+}
+
 pub async fn connect_pg(
     config: &PgConfig,
     tls: Option<&Arc<ClientConfig>>,
 ) -> Result<PgClient, String> {
     if let Some(tls_cfg) = tls {
         let connector = MakeRustlsConnect::new(tls_cfg.as_ref().clone());
-        let (client, conn) = config.connect(connector).await.map_err(|e| e.to_string())?;
+        let (client, conn) = config
+            .connect(connector)
+            .await
+            .map_err(|e| pg_message(&e))?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
         Ok(client)
     } else {
-        let (client, conn) = config.connect(NoTls).await.map_err(|e| e.to_string())?;
+        let (client, conn) = config.connect(NoTls).await.map_err(|e| pg_message(&e))?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
@@ -150,7 +164,7 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
     match req.driver.as_str() {
         "postgres" => {
             let mut config = if !req.uri.is_empty() {
-                req.uri.parse::<PgConfig>().map_err(|e| e.to_string())?
+                req.uri.parse::<PgConfig>().map_err(|e| pg_message(&e))?
             } else {
                 let mut cfg = PgConfig::new();
                 cfg.host(trim_brackets(&settings.host));

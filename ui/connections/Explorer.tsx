@@ -4,10 +4,12 @@ import type {Entity} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
 import {message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
-import {engines} from '../demo'
+import {engines} from '../engines'
 import {connect,editConnection} from './ConnectionForm'
+import {FirstRun} from './FirstRun'
 import {TableDialog,titleFor,type Task} from '../tables/TableDialog'
 import {Preferences} from '../workspace/Preferences'
+import {GettingStarted} from '../workspace/GettingStarted'
 
 export type Action=[string,()=>unknown,Glyph?]
 export function profileActions(p:Connection):Action[]{
@@ -105,14 +107,18 @@ export const Explorer=observer(function Explorer(){
  {p.databases.map(db=><Database key={db} p={p} db={db}/>)}
  </Collapse>
  </div>)}</nav>
+ <GettingStarted/>
  <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>⌘ ,</small></button></aside>
 })
 export const Welcome=observer(function Welcome(){
  const [term,search]=useState(''),[selected,select]=useState<Connection>()
  const list=[...app.profiles.values()].filter(p=>p.name.toLowerCase().includes(term.toLowerCase()))
  const current=selected&&list.includes(selected)?selected:list[0]
- return <section id="welcome"><div><div className="bar"><img src="brrr.png" width="68" alt=""/><div><h2>Welcome to Brrr</h2>Choose a saved connection or add a database.</div></div>
+ if(app.loaded===undefined)return <section id="welcome"/>
+ if(app.firstRun)return <FirstRun/>
+ if(app.loaded&&!app.profiles.size)return <section id="welcome"><div className="no-connections"><img src="brrr.png" width="84" alt=""/><h2>No connections yet</h2><p>Whenever you’re ready, add a database and we’ll take it from there.</p><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div></section>
+ return <section id="welcome"><div><div className="bar"><img src="brrr.png" width="68" alt=""/><div><h2>Welcome back</h2>Pick up where you left off, or add another database.</div></div>
  <div className="bar"><input id="findProfile" placeholder="Search connections" value={term} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(current&&e.key==='Enter')void connect(current)}}/><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div>
- <div id="choices">{list.map(p=><MenuRow style="bar" key={p.id} label={p.name} actions={p.demo?[]:profileActions(p).filter(([label])=>label!=='Connect')}><button className={'profile'+(current===p?' current':'')} onClick={()=>select(p)} onDoubleClick={()=>connect(p)}><Icon name={p.driver} className={'driver-icon '+p.driver}/><div>{p.name}<small>{engines[p.driver].name}{p.demo?' · Sample data':''}</small></div></button></MenuRow>)}</div>
- <div className="bar"><label><input type="checkbox" id="reopen" defaultChecked={localStorage.getItem('launch')!=='manager'} onChange={e=>localStorage.setItem('launch',e.target.checked?'workspace':'manager')}/> Open workspace on launch</label><button className="button primary" id="enter" disabled={!current||!!app.connecting} onClick={()=>connect(current)}>Connect ↵</button></div></div></section>
+ <div id="choices">{list.map(p=><MenuRow style="bar" key={p.id} label={p.name} actions={profileActions(p).filter(([label])=>label!=='Connect')}><button className={'profile'+(current===p?' current':'')} onClick={()=>select(p)} onDoubleClick={()=>connect(p)}><Icon name={p.driver} className={'driver-icon '+p.driver}/><div>{p.name}<small>{engines[p.driver].name}</small></div></button></MenuRow>)}</div>
+ <div className="bar welcome-actions"><button className="button primary" id="enter" disabled={!current||!!app.connecting} onClick={()=>connect(current)}>Connect ↵</button></div></div></section>
 })
