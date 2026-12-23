@@ -50,7 +50,7 @@ const highlighting = syntaxHighlighting(
 function extensions(driver:Driver) {
   return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : PostgreSQL });
 }
-function editorState(tab:Tab,execute:()=>void) {
+function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
     doc: tab.text,selection:{anchor:tab.text.length},
     extensions: [
@@ -65,8 +65,8 @@ function editorState(tab:Tab,execute:()=>void) {
       keymap.of([
         {
           key: 'Mod-Enter',
-          run: () => {
-            execute();
+          run: (view) => {
+            execute(view.state);
             return true;
           },
         },
@@ -120,8 +120,9 @@ export const Tabs=observer(function Tabs(){
 })
 export const Editor=observer(function Editor({t}:{t:Tab}){
  const host=useRef<HTMLDivElement>(null),view=useRef<EditorView|null>(null),file=useRef<HTMLInputElement>(null)
- function execute(){
- const s=view.current!.state,{from,to}=s.selection.main
+ // A tab keeps its key bindings after this editor unmounts, so they pass the state in.
+ function execute(s:EditorState){
+ const {from,to}=s.selection.main
  void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
  }
  useLayoutEffect(()=>{
@@ -145,7 +146,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
  <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.query('EXPLAIN '+text(),'Explain')}>Explain</button>
- <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={execute}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
+ <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
  if(!e.currentTarget.hasPointerCapture(e.pointerId))return

@@ -1,6 +1,6 @@
 import {newField,SELF,type Design,type Field,type Row,type TableOptions} from './design'
 
-interface PgField {name:string;type:string;required:boolean;identity:string;generated:string;value:string|null;comment:string|null;collation:string|null}
+interface PgField {name:string;type:string;required:boolean;identity:string;generated:string;value:string|null;comment:string|null;collation:string|null;sequences?:string[]|null}
 interface PgConstraint {name:string;type:string;def:string;columns:string[];quoted:string;expression:string|null;schema:string|null;table:string|null;self:boolean;targets:string[]|null;onDelete:string;onUpdate:string;method:string|null;where:string|null;uses:string[]|null}
 interface PgIndex {name:string;unique:boolean;method:string;columns:(string|null)[];where:string|null;def:string;plain:string;uses:string[]|null}
 export interface PgTable {fields:PgField[];constraints:PgConstraint[]|null;indexes:PgIndex[]|null;rules:{name:string;def:string;plain:boolean}[]|null;triggers:{name:string;def:string;plain:boolean;uses:string[]|null}[]|null;comment:string|null;options:TableOptions}
@@ -12,6 +12,7 @@ export function pgQuery(schema:string,name:string){
  const text=(value:string)=>"'"+value.replaceAll("'","''")+"'"
  return `SELECT json_build_object(
  'fields',(SELECT json_agg(json_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'identity',a.attidentity::text,'generated',a.attgenerated::text,'value',pg_get_expr(d.adbin,d.adrelid),'comment',col_description(c.oid,a.attnum),
+  'sequences',(SELECT json_agg(q.oid::regclass::text ORDER BY q.oid) FROM pg_depend p JOIN pg_class q ON q.oid=p.objid AND q.relkind='S' WHERE p.classid='pg_class'::regclass AND p.refclassid='pg_class'::regclass AND p.refobjid=c.oid AND p.refobjsubid=a.attnum AND p.deptype='a'),
   'collation',(SELECT quote_ident(cn.nspname)||'.'||quote_ident(l.collname) FROM pg_collation l JOIN pg_namespace cn ON cn.oid=l.collnamespace WHERE l.oid=a.attcollation AND a.attcollation<>t.typcollation)) ORDER BY a.attnum)
   FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),
  'constraints',(SELECT json_agg(json_build_object('name',o.conname,'type',o.contype::text,'def',pg_get_constraintdef(o.oid),'columns',${names('c.oid','o.conkey')},'quoted',${quoted('c.oid','o.conkey')},'expression',pg_get_expr(o.conbin,o.conrelid),
@@ -55,7 +56,7 @@ export function fromPostgres(schema:string,name:string,t:PgTable):Design{
  const literal=/^('(?:[^']|'')*')::([\w ".[\]]+?)(?:\(.*\))?$/.exec(value)
  if(literal&&literal[2]===f.type.replace(/\(.*?\)/,''))value=literal[1]
  return newField({id:known(f.name),was:f.name,name:f.name,type:f.type,required:f.required,key:!!key?.columns.includes(f.name),auto:!!f.identity,value:f.generated?'':value,comment:f.comment??'',
- ...(f.generated&&{locked:f.type+' GENERATED ALWAYS AS ('+bare(value)+')'+(f.generated==='s'?' STORED':'')}),...(f.collation&&{collation:'COLLATE '+f.collation})})
+ ...(f.generated&&{locked:f.type+' GENERATED ALWAYS AS ('+bare(value)+')'+(f.generated==='s'?' STORED':'')}),...(f.collation&&{collation:'COLLATE '+f.collation}),...(f.sequences&&{sequences:f.sequences})})
  }))
  if(key)d.was!.key={name:key.name,columns:key.columns.map(known)}
  for(const c of constraints){
@@ -124,7 +125,7 @@ function column(definition:string):Partial<Field>|undefined{
  }
  return {...out,...(keep.length&&{keep:keep.join(' ')}),...(collation.length&&{collation:collation.join(' ')})}
 }
-/** Reads SHOW CREATE TABLE, plus the name, timing, event and statement of each trigger. */
+/** Reads SHOW CREATE TABLE, plus the name, timing, event, statement and definer of each trigger. */
 export function fromMysql(schema:string,name:string,sql:string,triggers:string[][]):Design{
  const lines=sql.split('\n'),end=lines.findIndex((l,i)=>i>0&&l.startsWith(')')),tail=lines[end]??''
  if(end<0||!lines[1]?.trimStart().startsWith('`'))throw Error('Brrr can’t read how this table is built.')
@@ -161,6 +162,6 @@ export function fromMysql(schema:string,name:string,sql:string,triggers:string[]
  }
  }else throw Error('Brrr can’t read how this table is built.')
  }
- for(const [trigger,timing,event,action] of triggers)d.triggers.push({name:trigger,was:trigger,timing,events:[event],level:'ROW',when:'',action})
+ for(const [trigger,timing,event,action,definer] of triggers)d.triggers.push({name:trigger,was:trigger,timing,events:[event],level:'ROW',when:'',action,definer})
  return d
 }
