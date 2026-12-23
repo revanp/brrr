@@ -2,6 +2,7 @@ import type {ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import {app,type Place} from './model'
 import {connect,editConnection} from '../connections/ConnectionForm'
+import {createDatabase} from '../connections/Explorer'
 import {Icon} from '../Icon'
 import {mac} from '../api'
 
@@ -22,6 +23,7 @@ export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>v
  }else if(online){
  title=online.databases.length?'Pick a database':'No databases yet'
  text=online.databases.length?<>You’re connected to <strong>{online.name}</strong>. Choose a database in the explorer to see what’s inside.</>:<>You’re connected to <strong>{online.name}</strong>, but there are no databases here that you can open.</>
+ actions=<button className="button" id="emptyDatabase" onClick={()=>createDatabase(online)}><Icon name="plus"/>Create database</button>
  }else if(app.profiles.size){
  title=previous?'Nothing connected':'Ready when you are'
  text=previous?<>Reconnect to <strong>{previous.name}</strong>, or pick another connection in the explorer.</>:target?<>Connect to <strong>{target.name}</strong>, or add another database.</>:'Pick a connection in the explorer to open it, or add a new one.'

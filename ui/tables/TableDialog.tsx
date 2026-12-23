@@ -7,9 +7,9 @@ import {Grid} from '../results/Grid'
 import type {Column} from '../schema'
 import {CSV,type Parsed} from './CSV'
 import {Columns,DatabaseFields,Options,databaseSetting,useLoad} from './Fields'
-import {apply,metadata,plan,type Operation,type Plan,type Target} from './operations'
+import {apply,checkDroppable,metadata,plan,type Operation,type Plan,type Target} from './operations'
 
-export const titles={database:'Edit database',create:'Create table',rename:'Edit table',duplicate:'Duplicate table',import:'Import CSV',index:'Indexes',foreign:'Foreign keys',dropColumn:'Drop column',drop:'Drop table'}
+export const titles={dropDatabase:'Drop database',database:'Edit database',create:'Create table',rename:'Edit table',duplicate:'Duplicate table',import:'Import CSV',index:'Indexes',foreign:'Foreign keys',dropColumn:'Drop column',drop:'Drop table'}
 export type Task=keyof typeof titles
 export function titleFor(task:Task,t:Target){return t.p.driver==='mongo'?titles[task].replace('table','collection'):titles[task]}
 function ReviewPlan({value}:{value:Plan}){
@@ -20,11 +20,12 @@ function ReviewPlan({value}:{value:Plan}){
  }
  return <>{alias!==undefined&&<p>Display name: {alias||'Use database name'}</p>}
  {(sql||command)&&<pre>{sql||command}</pre>}
- {confirm&&<p className="danger">This permanently removes the selected object and its contents. Check dependent rules and indexes before continuing.</p>}</>
+ {confirm&&<p className="danger">{change.kind==='dropDatabase'?'This permanently deletes the database and everything in it, for everyone who uses it. Its open tabs will close.':'This permanently removes the selected object and its contents. Check dependent rules and indexes before continuing.'}</p>}</>
 }
 export function TableDialog({target,task}:{target:Target;task:Task}){
- const {p,db,item,schema}=target,mongo=p.driver==='mongo',creating=task==='create'
+ const {p,db,item,schema}=target,mongo=p.driver==='mongo',creating=task==='create',dropping=task==='drop'||task==='dropDatabase'
  const initial=useCallback(async()=>{
+ if(task==='dropDatabase')await checkDroppable(target)
  const names=item&&!mongo&&['rename','dropColumn','index','foreign','import'].includes(task)?(await p.columns(db,item)).rows.map(r=>String(r[0])):[]
  const rows=task==='index'||task==='foreign'?await metadata(target,task==='index'?'indexes':'foreignKeys'):[]
  const setting=task==='database'?await databaseSetting(target):''
@@ -35,7 +36,7 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  const [columns,setColumns]=useState<Column[]>([{type:p.driver==='mysql'?'int':'integer',name:creating?'id':'',key:creating}])
  const [ordered,order]=useState<string[]>([]),[parsed,setData]=useState<Parsed>()
  const [error,fail]=useState(''),[busy,lock]=useState(false)
- const [review,show]=useState<Plan|undefined>(()=>task==='drop'?plan(target,{kind:'drop',name:item!.name}):undefined)
+ const [review,show]=useState<Plan|undefined>(()=>dropping?plan(target,{kind:task,name:item?.name??db}):undefined)
  const [typed,type]=useState('')
  const options=p.objects.get(db)?.filter(o=>o.schema===schema&&o.kind.toLowerCase()==='base table')??[]
  const [reference,select]=useState(options[0]?.name??'')
@@ -76,7 +77,7 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  }
  const ready=data&&!(kind==='import'&&!parsed||kind==='foreign'&&reference!==referenced.data?.reference||kind==='dropColumn'&&names.length<2)
  return <Dialog title={review?'Review changes':titleFor(task,target)} busy={busy} kind="manage table-tools">
- <div className="scope">{[p.name,db,p.driver==='postgres'&&schema,item?.name].filter(Boolean).join(' / ')}</div>
+ <div className="scope">{[p.name,db,db&&task!=='dropDatabase'&&p.driver==='postgres'&&schema,item?.name].filter(Boolean).join(' / ')}</div>
  <div className="manageBody">
  <form id="table-form" onSubmit={submit} hidden={!!review}>
  {kind==='database'&&data&&<DatabaseFields target={target} value={data.setting}/>}
@@ -98,10 +99,10 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  <label className="bar">Referenced column<select key={reference} name="target"><Options values={referenced.data?.fields??[]}/></select></label></>}
  </>}
  </form>
- {review&&<><ReviewPlan value={review}/>{review.confirm&&<label className="bar">Type {review.confirm} to confirm<input autoFocus placeholder="Type the exact name" value={typed} onChange={e=>type(e.target.value)}/></label>}</>}
+ {review&&!loadError&&<><ReviewPlan value={review}/>{review.confirm&&<label className="bar">Type {review.confirm} to confirm<input autoFocus placeholder="Type the exact name" value={typed} onChange={e=>type(e.target.value)}/></label>}</>}
  </div>
  <div className="danger">{error||loadError||referenced.error}</div>
- <div className="bar"><button type="button" className="button" disabled={busy} onClick={()=>{if(!review||task==='drop')app.close();else{fail('');show(undefined)}}}>{review?'Back':'Cancel'}</button>
- {review?<button className={'button '+(review.confirm?'destructive':'primary')} disabled={busy||!!review.confirm&&review.confirm!==typed} onClick={commit}>{review.confirm?'Confirm drop':kind==='import'?'Import rows':review.change.kind==='alias'?'Save display name':'Apply changes'}</button>:<button className="button primary" form="table-form" disabled={!ready}>Review</button>}</div>
+ <div className="bar"><button type="button" className="button" disabled={busy} onClick={()=>{if(!review||dropping)app.close();else{fail('');show(undefined)}}}>{review?'Back':'Cancel'}</button>
+ {review?<button className={'button '+(review.confirm?'destructive':'primary')} disabled={busy||!data||!!review.confirm&&review.confirm!==typed} onClick={commit}>{review.confirm?'Confirm drop':kind==='import'?'Import rows':review.change.kind==='alias'?'Save display name':'Apply changes'}</button>:<button className="button primary" form="table-form" disabled={!ready}>Review</button>}</div>
  </Dialog>
 }

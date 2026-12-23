@@ -1,3 +1,5 @@
+import type { Driver } from '../shared/api';
+
 // Keep identifiers separate from the fixed choices used for SQL syntax.
 export const types = {
   postgres: [
@@ -27,15 +29,24 @@ export const types = {
   ],
 };
 export const charsets = ['utf8mb4', 'ascii', 'latin1'];
+// Dropping one of these would break the server itself.
+export const systemDatabases = {
+  postgres: [],
+  mysql: ['information_schema', 'mysql', 'performance_schema', 'sys'],
+  mongo: ['admin', 'config', 'local'],
+} as Record<Driver, string[]>;
 
 export interface Column {name:string;type:string;required?:boolean;key?:boolean}
+export interface DatabaseOptions {owner?:string;encoding?:string;collation?:string;ctype?:string}
 export type Change={schema?:string;original?:string;name:string}&(
  {kind:'create'|'add';columns:Column[]}|
  {kind:'index';columns:string[];unique:boolean}|
  {kind:'foreign';column:string;reference:string;target:string}|
  {kind:'column'|'dropColumn';column:string}|
  {kind:'duplicate';data:boolean}|
- {kind:'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
+ {kind:'createDatabase';collection?:string;options?:DatabaseOptions}|
+ {kind:'createSchema';owner?:string}|
+ {kind:'dropDatabase'|'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
 export function schemaStatement(driver:keyof typeof types, db:string, change:Change) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
@@ -47,6 +58,27 @@ export function schemaStatement(driver:keyof typeof types, db:string, change:Cha
     return quote + value.replaceAll(quote, quote + quote) + quote;
   }
   const { kind, name, original, schema } = change;
+  if (kind === 'createDatabase') {
+    const { owner, encoding, collation, ctype } = change.options ?? {};
+    const text = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+    const parts = ['CREATE DATABASE ' + id(name)];
+    if (mysql) {
+      if ([encoding, collation].some((v) => v && !/^\w+$/.test(v))) throw Error('Choose a valid character set and collation.');
+      if (encoding) parts.push('CHARACTER SET ' + encoding);
+      if (collation) parts.push('COLLATE ' + collation);
+    } else {
+      if (owner) parts.push('OWNER ' + id(owner));
+      // Only template0 can be copied with a different encoding or locale.
+      if (encoding || collation || ctype) parts.push('TEMPLATE template0');
+      if (encoding) parts.push('ENCODING ' + text(encoding));
+      if (collation) parts.push('LC_COLLATE ' + text(collation));
+      if (ctype) parts.push('LC_CTYPE ' + text(ctype));
+    }
+    return parts.join('\n  ') + ';';
+  }
+  if (kind === 'createSchema')
+    return 'CREATE SCHEMA ' + id(name) + (change.owner ? ' AUTHORIZATION ' + id(change.owner) : '') + ';';
+  if (kind === 'dropDatabase') return 'DROP DATABASE ' + id(name) + ';';
   if (kind === 'database') {
     if (mysql) {
       if (!charsets.includes(name)) throw Error('Select a character set.');

@@ -49,7 +49,10 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to 
 
 Right-click an explorer row or use its **…** menu. The command palette also offers actions for the active tab.
 
-- **Close database** closes tabs for that database and clears its cached object list. The database stays in the explorer so you can reopen it. **Disconnect** (also the plug button on a connected host) closes the whole profile and keeps its saved settings. A green dot marks connected hosts. **Edit connection** opens those settings.
+- **Close database** closes tabs for that database and clears its cached object list. The database stays in the explorer so you can reopen it. **Disconnect** (also the plug button on a connected host) closes the whole profile and keeps its saved settings. A green dot marks connected hosts. **Edit connection** opens those settings. **Remove connection** forgets the profile and its saved password; the server isn't touched.
+- **Create database** is in the connection menu. PostgreSQL offers an owner, encoding, collation order and character classification; MySQL offers a character set and collation. The SQL preview shows what will run. MongoDB asks for a first collection, because it only keeps databases that have one.
+- **Create schema** is in the menu of a PostgreSQL database, with an optional owner. Empty schemas are listed too, and each schema's menu can create a table in it.
+- **Drop database** is in the database menu and requires the exact name. It isn't offered for system databases, and it refuses the database a PostgreSQL or MySQL connection signs in through. Servers may also refuse while other clients are connected.
 - **Edit database** sets a local display name. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
 - **Create table** supports column types, required fields and primary keys. **Edit table** can rename a table, add a column or rename a column. Review the generated SQL before applying it. Renames leave existing query text unchanged.
 - MongoDB supports creating and renaming collections. The rename command requires permission on the admin database and will not replace an existing collection.

@@ -71,9 +71,9 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  }catch(e){say({tone:'err',text:explain(message(e)),detail:message(e)})}finally{setBusy(false)}
  }
  async function remove(){
- if(!p||!api||!await ask('Remove '+p.name+' and close its tabs?'))return
+ if(!p)return
  setBusy(true)
- try{await api.remove(p.id);app.remove(app.tabs.filter(t=>t.profile===p));app.profiles.delete(p.id);app.close()}catch(e){say({tone:'err',text:'We couldn’t remove this connection.',detail:message(e)})}finally{setBusy(false)}
+ try{if(await app.forget(p))app.close()}catch(e){say({tone:'err',text:'We couldn’t remove this connection.',detail:message(e)})}finally{setBusy(false)}
  }
  return <Dialog id="connection-dialog" title={p?'Edit connection':'Connect a database'} busy={busy}>
  <form id="connection-form" ref={form} onInput={edited} onInvalid={e=>{const more=(e.target as HTMLElement).closest('details');if(more)more.open=true}} onSubmit={e=>{e.preventDefault();void submit(true)}}>

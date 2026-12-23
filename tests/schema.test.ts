@@ -21,6 +21,23 @@ test('MySQL column renames target the selected database', () => {
     schemaStatement('mysql', 'a`b', { kind: 'column', original: 'people', column: 'first', name: 'first name' }),
   ).toBe('ALTER TABLE `a``b`.`people` RENAME COLUMN `first` TO `first name`;');
 });
+test('databases are created and dropped by quoted name', () => {
+  expect(schemaStatement('postgres', '', { kind: 'createDatabase', name: 'my"shop' })).toBe('CREATE DATABASE "my""shop";');
+  expect(schemaStatement('mysql', 'a`b', { kind: 'dropDatabase', name: 'a`b' })).toBe('DROP DATABASE `a``b`;');
+  expect(() => schemaStatement('mysql', '', { kind: 'createDatabase', name: ' ' })).toThrow();
+  expect(schemaStatement('postgres', 'db', { kind: 'createSchema', name: 'a"b', owner: 'me' })).toBe(
+    'CREATE SCHEMA "a""b" AUTHORIZATION "me";',
+  );
+  expect(
+    schemaStatement('postgres', '', { kind: 'createDatabase', name: 'shop', options: { owner: 'o"k', collation: "a'b" } }),
+  ).toBe('CREATE DATABASE "shop"\n  OWNER "o""k"\n  TEMPLATE template0\n  LC_COLLATE \'a\'\'b\';');
+  expect(
+    schemaStatement('mysql', '', { kind: 'createDatabase', name: 'shop', options: { encoding: 'utf8mb4', collation: 'utf8mb4_bin' } }),
+  ).toBe('CREATE DATABASE `shop`\n  CHARACTER SET utf8mb4\n  COLLATE utf8mb4_bin;');
+  expect(() =>
+    schemaStatement('mysql', '', { kind: 'createDatabase', name: 'shop', options: { collation: 'x; DROP' } }),
+  ).toThrow();
+});
 test('invalid settings and unsupported column types are rejected', () => {
   expect(() => schemaStatement('postgres', 'db', { kind: 'database', name: '0' })).toThrow();
   expect(() => schemaStatement('mysql', 'db', { kind: 'database', name: 'unsupported' })).toThrow();

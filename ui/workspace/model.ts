@@ -9,6 +9,7 @@ export class Connection {
  connected=false
  opened=false
  databases:string[]=[]
+ schemas=observable.map<string,string[]>([],{deep:false})
  objects=observable.map<string,Entity[]>([],{deep:false})
  failed=observable.map<string,string>()
  constructor(public profile:Profile){
@@ -21,9 +22,14 @@ export class Connection {
  if(!database)return
  this.failed.delete(database)
  try{
- const items=await get('objects',{connection:this.id,database})
- if(this.connected)this.objects.set(database,items)
+ const [items,schemas]=await Promise.all([get('objects',{connection:this.id,database}),this.driver==='postgres'?this.listSchemas(database):[]])
+ if(this.connected){this.schemas.set(database,schemas);this.objects.set(database,items)}
  }catch(e){this.failed.set(database,message(e));throw e}
+ }
+ // Objects only reveal schemas that hold a table, so empty ones are listed separately.
+ async listSchemas(database:string):Promise<string[]>{
+ const query="SELECT coalesce(json_agg(nspname ORDER BY nspname),'[]') FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname<>'information_schema' AND has_schema_privilege(oid,'USAGE')"
+ try{return JSON.parse(String((await get('query',{connection:this.id,database,query})).rows[0][0]))}catch{return []}
  }
  async columns(database:string,item:Entity):Promise<Result>{
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
@@ -210,6 +216,14 @@ class Workspace{
  }else p.objects.delete(db)
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
+ }
+ async forget(p:Connection){
+ const tabs=this.tabs.filter(t=>t.profile===p)
+ if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
+ if(!api||!await ask('Remove '+p.name+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
+ await api.remove(p.id)
+ this.remove(tabs);this.profiles.delete(p.id)
+ return true
  }
  async refresh(){
  const t=this.active,p=this.online,at=this.place;if(!p)return

@@ -5,13 +5,20 @@ import {app,type Connection} from '../workspace/model'
 import {message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
+import {systemDatabases} from '../schema'
+import {CreateDatabase} from '../tables/CreateDatabase'
+import {CreateSchema} from '../tables/CreateSchema'
 import {TableDialog,titleFor,type Task} from '../tables/TableDialog'
 import {Preferences} from '../workspace/Preferences'
 import {GettingStarted} from '../workspace/GettingStarted'
 
 export type Action=[string,()=>unknown,Glyph?]
+export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
- return [['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
+ const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
+ if(p.connected)actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ actions.push(['Remove connection',()=>app.forget(p),'x'])
+ return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const target={p,db,item,schema:item?.schema||(app.active?.profile===p&&app.active.database===db&&app.active.object?.schema)||'public'}
@@ -25,8 +32,11 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  add('rename');add('create')
  if(p.driver!=='mongo'&&item.kind.toLowerCase()==='base table')for(const task of ['duplicate','import','index','foreign','dropColumn','drop'] as const)add(task)
  }else{
- add('create');add('database')
+ add('create')
+ if(p.driver==='postgres')actions.push(['Create schema',()=>{app.modal=<CreateSchema target={target}/>},'folder'])
+ add('database')
  actions.push(['Close database',()=>app.disconnect(p,db),'x'])
+ if(!systemDatabases[p.driver].includes(db))add('dropDatabase')
  }
  return actions
 }
@@ -63,7 +73,7 @@ function MenuRow({children,label,actions,style='tree-profile',group}:{children:R
  e.preventDefault()
  const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
  buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement)+buttons.length+(e.key==='ArrowUp'?-1:1))%buttons.length].focus()
- }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={name.startsWith('Drop ')?'true':undefined} onClick={()=>{menu.current?.hidePopover();set(undefined);void invoke(fn)}}>{name}</button>)}</div>}</div>
+ }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={/^(Drop|Remove) /.test(name)?'true':undefined} onClick={()=>{menu.current?.hidePopover();set(undefined);void invoke(fn)}}>{name}</button>)}</div>}</div>
 }
 function Collapse({open,children}:{open:boolean;children:ReactNode}){
  return <div className="tree-collapse" data-open={open?'true':'false'}><div className="tree-collapse-inner"><div className="tree-children">{children}</div></div></div>
@@ -81,6 +91,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  useEffect(()=>loaded?()=>{setOpen(false);set([])}:undefined,[loaded])
  const failure=p.failed.get(db)
  const items=p.objects.get(db),groups=new Map<string,Entity[]>()
+ if(items&&!app.filter)for(const name of p.schemas.get(db)??[])groups.set(name,[])
  for(const item of items??[]){
  if(!(item.schema+'.'+item.name).toLowerCase().includes(app.filter.toLowerCase()))continue
  const name=p.driver==='mongo'?'Collections':p.driver==='mysql'?'Tables & views':item.schema
@@ -89,12 +100,13 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  }
  // Groups start folded, but filtering reveals every match.
  const unfolded=(name:string)=>!!app.filter||opened.includes(name)
+ const createTable=(schema:string)=>{app.modal=<TableDialog task="create" target={{p,db,schema}}/>}
  const title=app.alias(p,db)
  return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{titleFor('create',{p,db,schema:''})}</button></>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/>
- <Collapse open={unfolded(name)}>{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>createTable(name)]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
+ <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>createTable(name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
 export const Explorer=observer(function Explorer(){
