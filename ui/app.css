@@ -570,6 +570,11 @@ kbd,
     transform: rotate(360deg);
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .spinning svg {
+    animation: spin 0.7s linear infinite reverse;
+  }
+}
 .statusbar {
   display: flex;
   justify-content: space-between;
