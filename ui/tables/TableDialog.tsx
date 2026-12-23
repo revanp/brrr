@@ -8,25 +8,41 @@ import {Grid} from '../results/Grid'
 import {ActionForm,Confirm} from './ActionForm'
 import {CSV,type Parsed} from './CSV'
 import {Options,databaseSetting,useLoad} from './Fields'
-import {apply,checkDroppable,plan,type Plan,type Target} from './operations'
+import {apply,checkSignIn,plan,type Plan,type Target} from './operations'
 
-export const titles={database:'Edit database',create:'Create collection',rename:'Rename collection',duplicate:'Duplicate table',import:'Import CSV',drop:'Drop table',dropSchema:'Drop schema',dropDatabase:'Drop database'}
+export const titles={database:'Edit database',create:'Create collection',rename:'Rename collection',renameSchema:'Rename schema',renameDatabase:'Rename database',duplicate:'Duplicate table',import:'Import CSV',truncate:'Empty table',drop:'Drop table',dropSchema:'Drop schema',dropDatabase:'Drop database'}
 export type Task=keyof typeof titles
 const where=({p,db,item,schema}:Target)=>[p.name,app.alias(p,db),p.driver==='postgres'&&item&&schema].filter(Boolean).join(' / ')
 
+export function noun({p,item}:Target){
+ const kind=item?.kind.toLowerCase()
+ return kind==='view'||kind==='materialized view'?kind:p.driver==='mongo'?'collection':'table'
+}
 function Drop({target,task}:{target:Target;task:'drop'|'dropSchema'|'dropDatabase'}){
  const {p,db,item,schema}=target
  const [typed,type]=useState('')
- const {data,error}=useLoad(useCallback(async()=>{if(task==='dropDatabase')await checkDroppable(target);return true},[task,target]))
- const [noun,name,warning]=task==='drop'?['table',item!.name,'Its rows, indexes and triggers go with it. If something else still depends on it, the server will refuse.']
+ const {data,error}=useLoad(useCallback(async()=>{if(task==='dropDatabase')await checkSignIn(target,'dropped');return true},[task,target]))
+ const object=noun(target),view=object==='view'||object==='materialized view'?object:undefined
+ const [what,name,warning]=task==='drop'?[object,item!.name,view?'The data it reads from stays.'+(p.driver==='postgres'?' If something else still depends on it, the server will refuse.':'')
+ :p.driver==='mongo'?'Its documents and indexes go with it. A database disappears along with its last collection.'
+ :'Its rows, indexes and triggers go with it. If something else still depends on it, the server will refuse.']
  :task==='dropSchema'?['schema',schema,'Only an empty schema can be dropped.']
  :['database',db,'Everything in it goes too, for everyone who uses it. Its open tabs will close.']
  const left=task==='dropSchema'?(p.objects.get(db)??[]).filter(o=>o.schema===schema).length:0
- return <ActionForm title={titles[task]} action={'Drop '+noun} busyAction="Dropping…" failure={'drop the '+noun} danger target={target} ready={!!data&&typed===name}
+ return <ActionForm title={'Drop '+what} action={'Drop '+what} busyAction="Dropping…" failure={'drop the '+what} danger target={target} ready={!!data&&typed===name}
  blocked={error||(left?schema+' still has '+left+(left===1?' table or view':' tables and views')+' in it. Drop or move '+(left===1?'it':'them')+' first.':'')}
- prepare={()=>plan(target,{kind:task,name})}>
+ prepare={()=>plan(target,task==='drop'?{kind:task,name,view}:{kind:task,name})}>
  <p>This permanently deletes <strong>{name}</strong> from {task==='dropDatabase'?p.name:where(target)}. {warning}</p>
  {!error&&!left&&<Confirm name={name} noun="confirm" value={typed} onChange={type}/>}
+ </ActionForm>
+}
+function Truncate({target}:{target:Target}){
+ const {p,item}=target,{name}=item!
+ const [typed,type]=useState(''),[restart,set]=useState(false)
+ return <ActionForm title={titles.truncate} action="Empty table" busyAction="Emptying…" failure="empty the table" danger target={target} ready={typed===name} prepare={()=>plan(target,{kind:'truncate',name,restart})}>
+ <p>This permanently deletes every row in <strong>{name}</strong> from {where(target)}. The table itself stays, with its fields and indexes. If another table refers to it, the server will refuse.</p>
+ {p.driver==='postgres'?<label className="toggle"><input type="checkbox" name="restart" checked={restart} onChange={e=>set(e.target.checked)}/>Start automatic numbering over</label>:<p>Automatic numbering starts over.</p>}
+ <Confirm name={name} noun="confirm" value={typed} onChange={type}/>
  </ActionForm>
 }
 function Database({target}:{target:Target}){
@@ -44,14 +60,17 @@ function Database({target}:{target:Target}){
  :<label>Default character set<select name="setting" value={value??data} onChange={e=>change(e.target.value)}><Options values={[...new Set([data,...charsets])]}/></select><small>For new tables. Existing ones keep theirs.</small></label>)}
  </ActionForm>
 }
-function Name({target,task}:{target:Target;task:'create'|'rename'|'duplicate'}){
- const {item}=target
- const [name,setName]=useState(task==='create'?'':item!.name+(task==='duplicate'?'_copy':'')),[data,copy]=useState(false)
+type Naming='create'|'rename'|'duplicate'|'renameSchema'|'renameDatabase'
+function Name({target,task}:{target:Target;task:Naming}){
+ const {p,db,item,schema}=target,base=task==='renameDatabase'
+ const {data:allowed,error}=useLoad(useCallback(async()=>{if(base)await checkSignIn(target,'renamed');return true},[base,target]))
+ const old=base?db:task==='renameSchema'?schema:item?.name??''
+ const [name,setName]=useState(task==='create'?'':old+(task==='duplicate'?'_copy':'')),[data,copy]=useState(false)
  const first=useRef<HTMLInputElement>(null)
  useLayoutEffect(()=>first.current!.select(),[])
- const [action,busy,failure]=task==='create'?['Create collection','Creating…','create the collection']:task==='rename'?['Rename','Renaming…','rename the collection']:['Duplicate','Copying…','duplicate the table']
- return <ActionForm title={titles[task]} action={action} busyAction={busy} failure={failure} target={target} prepare={()=>plan(target,task==='duplicate'?{kind:task,name:name.trim(),data}:{kind:task,name:name.trim()})}>
- <p>{task==='create'?'A new collection in ':task==='rename'?<>A new name for <strong>{item!.name}</strong> in </>:<>A copy of <strong>{item!.name}</strong> in </>}{where(target)}.</p>
+ const [action,busy,failure]=task==='create'?['Create collection','Creating…','create the collection']:task==='duplicate'?['Duplicate','Copying…','duplicate the table']:['Rename','Renaming…','rename the '+(base?'database':task==='renameSchema'?'schema':'collection')]
+ return <ActionForm title={titles[task]} action={action} busyAction={busy} failure={failure} target={target} ready={!!allowed} blocked={error} prepare={()=>plan(target,task==='duplicate'?{kind:task,name:name.trim(),data}:{kind:task,name:name.trim()})}>
+ <p>{task==='create'?'A new collection in ':task==='duplicate'?<>A copy of <strong>{old}</strong> in </>:<>A new name for <strong>{old}</strong> in </>}{base?p.name:where(target)}.{(base||task==='renameSchema')&&' Queries, apps and saved connections that use the old name need updating.'}</p>
  <label>Name<input ref={first} name="name" required autoComplete="off" spellCheck={false} placeholder="e.g. users" value={name} onChange={e=>setName(e.target.value)}/></label>
  {task==='duplicate'&&<label>What to copy<select name="copy" value={data?'data':'schema'} onChange={e=>copy(e.target.value==='data')}><option value="schema">Structure only</option><option value="data">Fields and rows</option></select>
  <small>{data?'Leaves out keys, indexes and constraints.':'Leaves out foreign keys and triggers. A serial field can keep counting from the original’s sequence.'}</small></label>}
@@ -85,6 +104,7 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  case 'drop':case 'dropSchema':case 'dropDatabase':return <Drop target={target} task={task}/>
  case 'database':return <Database target={target}/>
  case 'import':return <Import target={target}/>
+ case 'truncate':return <Truncate target={target}/>
  default:return <Name target={target} task={task}/>
  }
 }

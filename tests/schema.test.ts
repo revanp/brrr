@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { schemaStatement, type Change } from '../ui/schema';
+import { replaceView, schemaStatement, type Change } from '../ui/schema';
 
 test('databases are created and dropped by quoted name', () => {
   expect(schemaStatement('postgres', '', { kind: 'createDatabase', name: 'my"shop' })).toBe('CREATE DATABASE "my""shop";');
@@ -26,9 +26,20 @@ test('table maintenance scopes names and never adds a cascading drop', () => {
   const pg = (change: Change) => schemaStatement('postgres', 'db', { schema: 'app', original: 'notes', ...change });
   const my = (change: Change) => schemaStatement('mysql', 'db', { original: 'notes', ...change });
   expect(pg({ kind: 'drop', name: 'notes' })).toBe('DROP TABLE "app"."notes";');
+  expect(pg({ kind: 'drop', name: 'notes', view: 'materialized view' })).toBe('DROP MATERIALIZED VIEW "app"."notes";');
+  expect(pg({ kind: 'truncate', name: 'notes', restart: true })).toBe('TRUNCATE TABLE "app"."notes" RESTART IDENTITY;');
+  expect(my({ kind: 'truncate', name: 'notes' })).toBe('TRUNCATE TABLE `db`.`notes`;');
+  expect(pg({ kind: 'renameSchema', name: 'a"b' })).toBe('ALTER SCHEMA "app" RENAME TO "a""b";');
+  expect(pg({ kind: 'renameDatabase', name: 'shop' })).toBe('ALTER DATABASE "db" RENAME TO "shop";');
   expect(pg({ kind: 'dropSchema', name: 'a"b' })).toBe('DROP SCHEMA "a""b";');
   expect(my({ kind: 'duplicate', name: 'copy', data: false })).toBe('CREATE TABLE `db`.`copy` LIKE `db`.`notes`;');
   expect(pg({ kind: 'duplicate', name: 'copy', data: true })).toBe(
     'CREATE TABLE "app"."copy" AS SELECT * FROM "app"."notes";',
+  );
+});
+test('a MySQL view definition turns into one that replaces it', () => {
+  const body = "select 'x VIEW `y` AS z' AS `s`";
+  expect(replaceView('CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`%` SQL SECURITY DEFINER VIEW `a``b` (`c`,`d`) AS ' + body)).toBe(
+    'CREATE OR REPLACE ALGORITHM=UNDEFINED DEFINER=`root`@`%` SQL SECURITY DEFINER VIEW `a``b` (`c`,`d`) AS\n' + body,
   );
 });

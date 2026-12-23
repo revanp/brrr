@@ -18,7 +18,9 @@ export type Change={schema?:string;original?:string;name:string}&(
  {kind:'duplicate';data:boolean}|
  {kind:'createDatabase';collection?:string;options?:DatabaseOptions}|
  {kind:'createSchema';owner?:string}|
- {kind:'create'|'dropDatabase'|'dropSchema'|'drop'|'database'|'rename'})
+ {kind:'drop';view?:'view'|'materialized view'}|
+ {kind:'truncate';restart?:boolean}|
+ {kind:'create'|'dropDatabase'|'dropSchema'|'database'|'rename'|'renameSchema'|'renameDatabase'})
 export function identifier(driver:'postgres'|'mysql',value:unknown) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
@@ -53,6 +55,8 @@ export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Cha
   if (kind === 'createSchema')
     return 'CREATE SCHEMA ' + id(name) + (change.owner ? ' AUTHORIZATION ' + id(change.owner) : '') + ';';
   if (kind === 'dropSchema') return 'DROP SCHEMA ' + id(name) + ';';
+  if (kind === 'renameSchema') return 'ALTER SCHEMA ' + id(schema) + ' RENAME TO ' + id(name) + ';';
+  if (kind === 'renameDatabase') return 'ALTER DATABASE ' + id(db) + ' RENAME TO ' + id(name) + ';';
   if (kind === 'dropDatabase') return 'DROP DATABASE ' + id(name) + ';';
   if (kind === 'database') {
     if (mysql) {
@@ -66,7 +70,9 @@ export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Cha
   const table = id(mysql ? db : schema) + '.' + id(original ?? name);
   switch (kind) {
     case 'drop':
-      return 'DROP TABLE ' + table + ';';
+      return 'DROP ' + (change.view ?? 'table').toUpperCase() + ' ' + table + ';';
+    case 'truncate':
+      return 'TRUNCATE TABLE ' + table + (change.restart ? ' RESTART IDENTITY' : '') + ';';
     case 'duplicate': {
       const destination = id(mysql ? db : schema) + '.' + id(name);
       if (name === original) throw Error('Choose a new table name.');
@@ -78,4 +84,10 @@ export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Cha
     default:
       throw Error('Unknown table operation.');
   }
+}
+/** Turns what MySQL's SHOW CREATE VIEW returns into a statement that saves over the view. */
+export function replaceView(sql: string) {
+  return sql
+    .replace(/^CREATE /, 'CREATE OR REPLACE ')
+    .replace(/^(.*? VIEW (?:`(?:[^`]|``)+`\.)?`(?:[^`]|``)+`(?: \((?:`(?:[^`]|``)+`,?)+\))?) AS /, '$1 AS\n');
 }

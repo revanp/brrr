@@ -54,16 +54,19 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 - **Create schema** is in the menu of a PostgreSQL database, with an optional owner. Empty schemas are listed too, and each schema's menu can create a table in it.
 - **Drop database** is in the database menu and requires the exact name. It isn't offered for system databases, and it refuses the database a PostgreSQL or MySQL connection signs in through. Servers may also refuse while other clients are connected.
 - **Drop schema** is in each PostgreSQL schema's menu and requires the exact name. Only empty schemas can be dropped.
-- **Edit database** sets a local display name. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
+- **Rename database** and **Rename schema** change the real name on a PostgreSQL server. The database a connection signs in through can't be renamed, and the server refuses while other clients are connected. Existing query text, apps and saved connections keep the old name.
+- **Edit database** sets a display name that only Brrr uses. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
 - **Create table** opens a designer in its own tab, with sections for fields, indexes, foreign keys, uniques, checks, triggers, options and a comment. PostgreSQL adds excludes and rules. **SQL preview** shows what will run. PostgreSQL creates everything in one transaction. MySQL can't, so if a trigger fails the table stays and only the triggers are retried.
 - **Edit table** opens the same designer for a table that already exists. **Save changes** shows the SQL first and runs only what differs. Anything you delete needs its exact name. PostgreSQL applies everything or nothing. MySQL does too for the table itself, then replaces triggers one by one and puts the old one back if its replacement is refused. Definitions the form can't express, such as an index on an expression, are shown as they are and can be renamed or removed. If someone else changed the table in the meantime, Brrr asks you to reload it. Renames leave existing query text unchanged.
-- MongoDB supports creating and renaming collections. The rename command requires permission on the admin database and will not replace an existing collection.
+- **Edit view** opens a view's definition in a query tab. Change it and run it to save. PostgreSQL materialized views can't be replaced, so **Show definition** only shows theirs. **Drop view** requires the exact name.
+- MongoDB supports creating, renaming and dropping collections. **Drop collection** requires the exact name. The rename command requires permission on the admin database and will not replace an existing collection.
 
 ### Table maintenance
 
 Open the table menu or search the command palette. These actions target PostgreSQL and MySQL base tables.
 
 - **Duplicate table** creates an empty table with `LIKE` or copies all queryable rows with `CREATE TABLE AS SELECT`. The data copy does not preserve source keys, indexes or constraints. PostgreSQL serial defaults on structure copies can share a sequence with the original.
+- **Empty table** deletes every row with `TRUNCATE` after you type the exact name. PostgreSQL can also start automatic numbering over; MySQL always does.
 - **Drop table** requires the exact name before execution. No automatic cascade is requested, so the server refuses while other objects depend on the table.
 - **Import CSV** appends UTF-8 comma-separated data with a header. Map or skip columns, choose how to treat empty fields and preview up to ten records. Each file is limited to 5 MiB, 5,000 rows and 256 columns, subject to the request size limit. Inserts run in a single transaction. MySQL requires InnoDB.
 - **Query history** (⌘ / Ctrl + Shift + H) keeps up to 100 manual runs in memory, including any sensitive values in the text. Search, copy, reopen in a new tab or clear the session. Reopening does not execute the statement.

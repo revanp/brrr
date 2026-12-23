@@ -9,7 +9,8 @@ import {systemDatabases} from '../schema'
 import {CreateDatabase} from '../tables/CreateDatabase'
 import {CreateSchema} from '../tables/CreateSchema'
 import type {Target} from '../tables/operations'
-import {TableDialog,titles,type Task} from '../tables/TableDialog'
+import {TableDialog,noun,titles,type Task} from '../tables/TableDialog'
+import {openView} from '../tables/view'
 import {Preferences} from '../workspace/Preferences'
 import {GettingStarted} from '../workspace/GettingStarted'
 
@@ -27,13 +28,18 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const create:Action=mongo?open('create','plus',{...target,item:undefined}):['Create table',()=>app.design(p,db,target.schema),'plus']
  if(item){
  const kind=item.kind.toLowerCase()
- if(kind==='view')return []
- if(mongo)return [open('rename'),create]
- return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),open('drop','x')]:[create]
+ const system=systemDatabases[p.driver].includes(db)||mongo&&item.name.startsWith('system.')
+ const drop:Action[]=system?[]:[['Drop '+noun(target),open('drop')[1],'x']]
+ // PostgreSQL can’t replace a materialized view, so its definition is only shown.
+ if(kind==='view'||kind==='materialized view')return [[kind==='view'?'Edit view':'Show definition',()=>openView(p,db,item),'columns'],...drop]
+ if(mongo)return [open('rename'),create,...drop]
+ return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),...(system?[]:[open('truncate')]),...drop]:[create]
  }
  const actions=[create]
  if(p.driver==='postgres')actions.push(['Create schema',()=>{app.modal=<CreateSchema target={target}/>},'folder'])
- actions.push(open('database','database'),['Close database',()=>app.disconnect(p,db),'x'])
+ actions.push(open('database','database'))
+ if(p.driver==='postgres')actions.push(open('renameDatabase','database'))
+ actions.push(['Close database',()=>app.disconnect(p,db),'x'])
  if(!systemDatabases[p.driver].includes(db))actions.push(open('dropDatabase','x'))
  return actions
 }
@@ -70,7 +76,7 @@ function MenuRow({children,label,actions,style='tree-profile',group}:{children:R
  e.preventDefault()
  const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
  buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement)+buttons.length+(e.key==='ArrowUp'?-1:1))%buttons.length].focus()
- }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={/^(Drop|Remove) /.test(name)?'true':undefined} onClick={()=>{menu.current?.hidePopover();set(undefined);void invoke(fn)}}>{name}</button>)}</div>}</div>
+ }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={/^(Drop|Remove|Empty) /.test(name)?'true':undefined} onClick={()=>{menu.current?.hidePopover();set(undefined);void invoke(fn)}}>{name}</button>)}</div>}</div>
 }
 function Collapse({open,children}:{open:boolean;children:ReactNode}){
  return <div className="tree-collapse" data-open={open?'true':'false'}><div className="tree-collapse-inner"><div className="tree-children">{children}</div></div></div>
@@ -101,8 +107,8 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{tableActions(p,db)[0][0]}</button></>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
- <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
+ <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
 export const Explorer=observer(function Explorer(){

@@ -65,7 +65,7 @@ export async function prepareChanges(t:Tab):Promise<Changes|undefined>{
  if(!t.design||t.loading)return
  t.error='';t.loading=true
  try{
- guard({p:t.profile,db:t.database,item:t.object,schema:''},false,t)
+ guard({p:t.profile,db:t.database,item:t.object,schema:''},'table',t)
  const changes=alterations(t.profile.driver as 'postgres'|'mysql',t.database,original(t),t.design)
  if(stamp(await read(t))!==stamp(original(t)))throw Error('This table changed on the server since you opened it. Reload it, then make your changes again.')
  return changes
