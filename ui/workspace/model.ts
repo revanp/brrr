@@ -136,12 +136,14 @@ class Workspace{
  last?:Place
  loaded?:boolean
  guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
+ // Profiles only name the folder they’re in, so this list is what keeps empty folders.
+ kept=JSON.parse(localStorage.getItem('folders')??'[]') as string[]
  aliases=observable.map<string,string>()
  serial=0
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
- get folders(){return [...new Set([...this.profiles.values()].flatMap(p=>p.folder??[]))].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
+ get folders(){return [...new Set([...this.kept,...[...this.profiles.values()].flatMap(p=>p.folder??[])])].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
  get online(){
  if(this.active)return this.active.profile
  const last=this.last?.profile
@@ -236,18 +238,27 @@ class Workspace{
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }
+ keepFolders(names=this.folders){this.kept=names;localStorage.setItem('folders',JSON.stringify(names))}
  async arrange(folders:Record<string,string|null>){
+ this.keepFolders()
  await api?.arrange(folders)
  for(const [id,folder] of Object.entries(folders)){
  const p=this.profiles.get(id)
  if(p)p.profile={...p.profile,folder:folder??undefined}
  }
  }
+ // Moves everything in a folder to another name, or out of it, and drops the old name.
+ async renameFolder(old:string,name:string|null){
+ const members=[...this.profiles.values()].filter(p=>p.folder===old)
+ if(members.length)await this.arrange(Object.fromEntries(members.map(p=>[p.id,name])))
+ this.keepFolders([...this.folders.filter(f=>f!==old&&f!==name),...(name?[name]:[])])
+ }
  async forget(p:Connection){
  const tabs=this.tabs.filter(t=>t.profile===p)
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
  if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
  await api.remove(p.id)
+ this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)
  return true
  }
