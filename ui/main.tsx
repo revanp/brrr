@@ -9,7 +9,8 @@ import {prefs,Preferences,Shortcuts} from './workspace/Preferences'
 import {UpdateDialog,updates} from './workspace/Updates'
 import {Diagram} from './workspace/Diagram'
 import {NoTabs} from './workspace/NoTabs'
-import {Editor} from './editor/Editor'
+import {Editor,Tabs} from './editor/Editor'
+import {TableDesigner} from './tables/TableDesigner'
 import {Results} from './results/Results'
 import {Compare} from './results/Review'
 import {Explorer} from './connections/Explorer'
@@ -61,8 +62,8 @@ const App=observer(function App(){
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
  <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
- <div className="workspace"><Explorer/>{t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&<NoTabs at={place} search={palette}/>}</div>
- <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.name}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
+ <div className="workspace"><Explorer/>{t?.design?<main className="main design"><div className="editor-panel"><Tabs/><TableDesigner key={t.id} t={t}/></div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&<NoTabs at={place} search={palette}/>}</div>
+ <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.name}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.design?'Needs a fix':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.design?'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
  {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)

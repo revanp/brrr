@@ -2,6 +2,7 @@ import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
 import type {Profile,Result,Scope,Entity} from '../../shared/api'
+import {newDesign,type Design,type Section} from '../tables/design'
 import {api,ask,get,mac,message,request} from '../api'
 
 configure({enforceActions:'never'})
@@ -43,6 +44,9 @@ export class Connection {
 }
 
 export class Tab{
+ design?:Design
+ section:Section='fields'
+ untouched=''
  readonly id=crypto.randomUUID()
  state?:EditorState
  result?:Result
@@ -67,6 +71,7 @@ export class Tab{
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
  makeAutoObservable(this,{state:false,result:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
  }
+ get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
@@ -170,6 +175,10 @@ class Workspace{
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }
+ design(p:Connection,db:string,schema:string){
+ const t=this.add(p,db,undefined,'','New table')
+ t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ }
  query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
@@ -179,7 +188,7 @@ class Workspace{
  }
  }
  async database(p:Connection,db:string){
- const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser)
+ const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.design)
  if(t)this.select(t);else this.add(p,db)
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }

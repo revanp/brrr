@@ -1,21 +1,6 @@
 import { test, expect } from 'bun:test';
 import { schemaStatement, type Change } from '../ui/schema';
 
-test('PostgreSQL creates a quoted table with a composite key', () => {
-  expect(
-    schemaStatement('postgres', 'store', {
-      kind: 'create',
-      schema: 'sales',
-      name: 'line"items',
-      columns: [
-        { name: 'order', type: 'bigint', key: true },
-        { name: 'position', type: 'integer', key: true },
-      ],
-    }),
-  ).toBe(
-    'CREATE TABLE "sales"."line""items" (\n  "order" bigint NOT NULL,\n  "position" integer NOT NULL,\n  PRIMARY KEY ("order", "position")\n);',
-  );
-});
 test('MySQL column renames target the selected database', () => {
   expect(
     schemaStatement('mysql', 'a`b', { kind: 'column', original: 'people', column: 'first', name: 'first name' }),

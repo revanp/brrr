@@ -40,7 +40,8 @@ export function CreateDatabase({p}:{p:Connection}){
  const encoding=options.encoding||data?.encoding
  const locales=[...new Set(data?.locales.filter(l=>!l.encoding||l.encoding===encoding||pg&&encoding==='SQL_ASCII').map(l=>l.name))]
  function choose(key:keyof DatabaseOptions,label:string,values:string[],initial:string|undefined,hint?:string){
- return <Choice name={key} label={label} values={values} initial={initial} hint={hint} disabled={!data} value={options[key]} onChange={value=>{
+ // A new encoding resets the locales, and WebKit would ignore picking the same one again without a new select.
+ return <Choice key={key==='collation'||key==='ctype'?key+options.encoding:key} name={key} label={label} values={values} initial={initial} hint={hint} disabled={!data} value={options[key]} onChange={value=>{
  const next={...options,[key]:value}
  // Locales belong to one encoding, so an earlier choice may no longer fit.
  if(key==='encoding')next.collation=next.ctype=undefined

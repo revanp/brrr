@@ -76,7 +76,7 @@ export async function apply(target:Target,review:Plan){
  if(kind==='createSchema'){app.filter='';app.toast(change.name+' is ready in '+app.alias(p,db)+'.');return}
  if(change.kind==='drop')return
  const name=['create','duplicate','rename'].includes(change.kind)?change.name:item?.name
- const updated=p.objects.get(db)?.find(o=>o.name===name&&(p.driver!=='postgres'||o.schema===(change.kind==='create'?change.schema:schema)))
+ const updated=p.objects.get(db)?.find(o=>o.name===name&&(p.driver!=='postgres'||o.schema===schema))
  if(!updated)throw Error('Object missing from explorer')
  if(change.kind==='duplicate'||change.kind==='create'){app.filter='';app.open(p,db,updated);return}
  for(const t of related){

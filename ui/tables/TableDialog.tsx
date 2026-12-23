@@ -23,7 +23,7 @@ function ReviewPlan({value}:{value:Plan}){
  {confirm&&<p className="danger">{change.kind==='dropDatabase'?'This permanently deletes the database and everything in it, for everyone who uses it. Its open tabs will close.':'This permanently removes the selected object and its contents. Check dependent rules and indexes before continuing.'}</p>}</>
 }
 export function TableDialog({target,task}:{target:Target;task:Task}){
- const {p,db,item,schema}=target,mongo=p.driver==='mongo',creating=task==='create',dropping=task==='drop'||task==='dropDatabase'
+ const {p,db,item,schema}=target,mongo=p.driver==='mongo',dropping=task==='drop'||task==='dropDatabase'
  const initial=useCallback(async()=>{
  if(task==='dropDatabase')await checkDroppable(target)
  const names=item&&!mongo&&['rename','dropColumn','index','foreign','import'].includes(task)?(await p.columns(db,item)).rows.map(r=>String(r[0])):[]
@@ -33,7 +33,7 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  },[target,task,p,db,item,mongo])
  const {data,error:loadError}=useLoad(initial)
  const [kind,setKind]=useState<Task|'add'|'column'>(task)
- const [columns,setColumns]=useState<Column[]>([{type:p.driver==='mysql'?'int':'integer',name:creating?'id':'',key:creating}])
+ const [columns,setColumns]=useState<Column[]>([{type:p.driver==='mysql'?'int':'integer',name:''}])
  const [ordered,order]=useState<string[]>([]),[parsed,setData]=useState<Parsed>()
  const [error,fail]=useState(''),[busy,lock]=useState(false)
  const [review,show]=useState<Plan|undefined>(()=>dropping?plan(target,{kind:task,name:item?.name??db}):undefined)
@@ -60,7 +60,8 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  if(value===data.setting&&(alias||db)===app.alias(p,db))throw Error('No changes to save.')
  return prepare({kind:value===data.setting?'alias':'database',name:value},alias)
  }
- case 'create':case 'add':return prepare({kind,name,schema:field('schema').trim()||schema,columns:columns.map(c=>({...c,name:c.name.trim()}))})
+ case 'create':return prepare({kind,name})
+ case 'add':return prepare({kind,name,columns:columns.map(c=>({...c,name:c.name.trim()}))})
  case 'column':case 'dropColumn':return prepare({kind,name,column})
  case 'rename':return prepare({kind,name})
  case 'duplicate':return prepare({kind,name,data:field('copy')==='data'})
@@ -82,11 +83,10 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  <form id="table-form" onSubmit={submit} hidden={!!review}>
  {kind==='database'&&data&&<DatabaseFields target={target} value={data.setting}/>}
  {task==='rename'&&!mongo&&<label className="bar">Operation<select value={kind} onChange={e=>setKind(e.target.value as 'rename'|'add'|'column')}><option value="rename">Rename table</option><option value="add">Add column</option><option value="column">Rename column</option></select></label>}
- {creating&&p.driver==='postgres'&&<label className="bar">Schema<input name="schema" defaultValue={schema} required/></label>}
  {(kind==='dropColumn'||kind==='column')&&<label className="bar">Column<select name="column"><Options values={names}/></select></label>}
  {kind==='dropColumn'&&names.length===1&&<p>Keep at least one column.</p>}
- {['create','column','rename','duplicate'].includes(kind)&&<label className="bar">Name<input key={kind} required name="name" defaultValue={kind==='duplicate'?item!.name+'_copy':kind==='rename'?item?.name:''} placeholder={mongo?'Collection name':creating?'Table name':kind==='column'?'New column name':'New table name'}/></label>}
- {!mongo&&(creating||kind==='add')&&<Columns target={target} columns={columns} set={setColumns} multi={creating}/>}
+ {['create','column','rename','duplicate'].includes(kind)&&<label className="bar">Name<input key={kind} required name="name" defaultValue={kind==='duplicate'?item!.name+'_copy':kind==='rename'?item?.name:''} placeholder={mongo?'Collection name':kind==='column'?'New column name':'New table name'}/></label>}
+ {kind==='add'&&<Columns target={target} columns={columns} set={setColumns}/>}
  {kind==='duplicate'&&<><label className="bar">Copy<select name="copy"><option value="schema">Structure only</option><option value="data">Columns and rows</option></select></label><small>Structure copies omit foreign keys and triggers. Serial defaults can share a sequence. Data copies omit keys, indexes and constraints.</small></>}
  {kind==='import'&&data&&<CSV names={names} onData={setData}/>}
  {(kind==='index'||kind==='foreign')&&<>

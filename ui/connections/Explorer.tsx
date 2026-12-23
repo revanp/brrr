@@ -25,6 +25,7 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const actions:Action[]=[]
  function add(task:Task){
  const scope=task==='create'?{...target,item:undefined}:target
+ if(task==='create'&&p.driver!=='mongo'){actions.push([titleFor(task,scope),()=>app.design(p,db,target.schema),'plus']);return}
  actions.push([titleFor(task,scope),()=>{app.modal=<TableDialog task={task} target={scope}/>},task==='create'?'plus':'table'])
  }
  if(item){
@@ -100,13 +101,12 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  }
  // Groups start folded, but filtering reveals every match.
  const unfolded=(name:string)=>!!app.filter||opened.includes(name)
- const createTable=(schema:string)=>{app.modal=<TableDialog task="create" target={{p,db,schema}}/>}
  const title=app.alias(p,db)
  return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{titleFor('create',{p,db,schema:''})}</button></>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>createTable(name)]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
- <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>createTable(name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
+ <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
 export const Explorer=observer(function Explorer(){

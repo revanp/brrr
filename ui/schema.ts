@@ -28,6 +28,11 @@ export const types = {
     'json',
   ],
 };
+// Suggestions for the table designer, which also accepts any other type.
+export const fieldTypes = {
+  postgres: ['bigint', 'integer', 'smallint', 'text', 'varchar(255)', 'char(10)', 'boolean', 'numeric(12,2)', 'real', 'double precision', 'date', 'time', 'timestamp', 'timestamptz', 'interval', 'uuid', 'jsonb', 'json', 'bytea', 'inet', 'text[]', 'integer[]', 'tstzrange', 'daterange'],
+  mysql: ['bigint', 'int', 'smallint', 'tinyint', 'bigint unsigned', 'varchar(255)', 'char(10)', 'text', 'mediumtext', 'longtext', 'boolean', 'decimal(12,2)', 'float', 'double', 'date', 'datetime', 'timestamp', 'time', 'year', 'json', "enum('a','b')", 'binary(16)', 'blob'],
+};
 export const charsets = ['utf8mb4', 'ascii', 'latin1'];
 // Dropping one of these would break the server itself.
 export const systemDatabases = {
@@ -39,24 +44,26 @@ export const systemDatabases = {
 export interface Column {name:string;type:string;required?:boolean;key?:boolean}
 export interface DatabaseOptions {owner?:string;encoding?:string;collation?:string;ctype?:string}
 export type Change={schema?:string;original?:string;name:string}&(
- {kind:'create'|'add';columns:Column[]}|
+ {kind:'add';columns:Column[]}|
  {kind:'index';columns:string[];unique:boolean}|
  {kind:'foreign';column:string;reference:string;target:string}|
  {kind:'column'|'dropColumn';column:string}|
  {kind:'duplicate';data:boolean}|
  {kind:'createDatabase';collection?:string;options?:DatabaseOptions}|
  {kind:'createSchema';owner?:string}|
- {kind:'dropDatabase'|'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
-export function schemaStatement(driver:keyof typeof types, db:string, change:Change) {
+ {kind:'create'|'dropDatabase'|'drop'|'dropIndex'|'dropForeign'|'database'|'rename'})
+export function identifier(driver:keyof typeof types,value:unknown) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
-  function id(value:unknown) {
-    if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/.test(value))
-      throw Error('Enter a valid name.');
-    if (mysql ? Array.from(value).length > 64 : new TextEncoder().encode(value).length > 63)
-      throw Error('Identifier is too long.');
-    return quote + value.replaceAll(quote, quote + quote) + quote;
-  }
+  if (typeof value !== 'string' || !value.trim() || /[\x00-\x1f]/.test(value))
+    throw Error('Enter a valid name.');
+  if (mysql ? Array.from(value).length > 64 : new TextEncoder().encode(value).length > 63)
+    throw Error('Identifier is too long.');
+  return quote + value.replaceAll(quote, quote + quote) + quote;
+}
+export function schemaStatement(driver:keyof typeof types, db:string, change:Change) {
+  const mysql = driver === 'mysql';
+  const id = (value: unknown) => identifier(driver, value);
   const { kind, name, original, schema } = change;
   if (kind === 'createDatabase') {
     const { owner, encoding, collation, ctype } = change.options ?? {};
@@ -94,13 +101,6 @@ export function schemaStatement(driver:keyof typeof types, db:string, change:Cha
     return id(c.name) + ' ' + c.type + (c.required || c.key ? ' NOT NULL' : '');
   }
   switch (kind) {
-    case 'create': {
-      if (!change.columns.length) throw Error('Add a column.');
-      const fields = change.columns.map(definition);
-      const keys = change.columns.filter((c) => c.key).map((c) => id(c.name));
-      if (keys.length) fields.push('PRIMARY KEY (' + keys.join(', ') + ')');
-      return 'CREATE TABLE ' + table + ' (\n  ' + fields.join(',\n  ') + '\n);';
-    }
     case 'drop':
       return 'DROP TABLE ' + table + ';';
     case 'dropColumn':
