@@ -117,10 +117,9 @@ class Workspace{
  notice=''
  history:Run[]=[]
  modal:ReactNode=null
- welcome=true
+ firstRun=false
  last?:Place
  loaded?:boolean
- skipped=!!localStorage.getItem('skipped')
  guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
  aliases=observable.map<string,string>()
  serial=0
@@ -135,8 +134,8 @@ class Workspace{
  const profile=[...this.profiles.values()].find(p=>p.connected&&p.databases.length)
  return profile&&{profile,database:profile.databases[0]}
  }
- get firstRun(){return !!this.loaded&&!this.skipped&&!this.profiles.size}
- skip(){this.startGuide();this.skipped=true;localStorage.setItem('skipped','1')}
+ get welcome(){return this.loaded===undefined||this.firstRun}
+ skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
  startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
  saveGuide(guide:Guide){this.guide=guide;localStorage.setItem('guide',JSON.stringify(guide))}
  guideStep(step:'connect'|'table'|'query'){
@@ -147,7 +146,7 @@ class Workspace{
  if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
  }
  async init(){
- try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
+ try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
  toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
  close(){this.modal=null}
@@ -156,7 +155,7 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;this.welcome=false;tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }

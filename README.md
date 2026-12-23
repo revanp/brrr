@@ -35,7 +35,7 @@ bun run start
 
 `bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `cargo tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
-On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the connection list instead.
+On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
 
 ## Workspace
 

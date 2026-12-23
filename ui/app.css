@@ -848,8 +848,7 @@ small {
   display: block;
 }
 .bar,
-#home,
-.profile {
+#home {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -899,6 +898,8 @@ kbd {
   padding-left: clamp(81px, 7vw, 110px);
 }
 #home {
+  padding: 0 8px;
+  letter-spacing: normal;
   font-size: 16px;
   font-weight: 700;
   gap: 7px;
@@ -920,11 +921,6 @@ kbd {
 }
 .explorer-head {
   padding: 12px 12px 4px 18px;
-}
-#manager {
-  font: inherit;
-  letter-spacing: inherit;
-  padding: 0;
 }
 #profiles {
   max-height: 32%;
@@ -1136,24 +1132,6 @@ h2 {
   font-size: 24px;
   letter-spacing: -0.6px;
   margin: 0 0 7px;
-}
-#findProfile {
-  flex: 1;
-}
-#choices .bar {
-  border-bottom: 1px solid var(--line);
-  margin: 0;
-}
-.profile {
-  flex: 1;
-  text-align: left;
-  padding: 14px 12px;
-  font-size: 14px;
-  font-weight: 550;
-}
-.profile small {
-  margin-top: 4px;
-  font-weight: 400;
 }
 dialog,
 #connection-dialog {
@@ -1950,20 +1928,6 @@ summary {
 .engine-choices svg {
   width: 32px;
   height: 32px;
-}
-.no-connections {
-  text-align: center;
-}
-#welcome .no-connections img {
-  margin: 0 0 16px;
-}
-.no-connections p {
-  margin: 0 0 22px;
-  font-size: 14px;
-  color: var(--muted);
-}
-#welcome .welcome-actions > button {
-  margin: 0 0 0 auto;
 }
 #guide {
   flex: none;
