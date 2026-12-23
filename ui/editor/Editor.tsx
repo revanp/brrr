@@ -82,7 +82,7 @@ import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
-import {mac,message} from '../api'
+import {ask,mac,message} from '../api'
 import {run} from './run'
 
 function updatePosition(t:Tab,s:EditorState){
@@ -106,7 +106,7 @@ const Tabs=observer(function Tabs(){
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist">{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
  <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':'file'}/><span>{t.label}{t.draft?' •':''}</span></button>
- <Tool name="x" title={'Close '+t.label} onClick={()=>{if(t.draft&&!confirm('Discard pending changes?'))return;app.remove([t])}}/>
+ <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.draft&&!await ask('Discard pending changes?'))return;app.remove([t])}}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })
 export const Editor=observer(function Editor({t}:{t:Tab}){
