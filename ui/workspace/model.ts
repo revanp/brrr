@@ -186,7 +186,10 @@ class Workspace{
  }
  select(tab:Tab){this.active=tab;this.last=this.placeOf(tab);tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
- const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
+ const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t)
+ // A database’s menu works before it was ever opened.
+ if(!p.objects.has(db))p.load(db).catch(e=>this.toast(message(e)))
+ return t
  }
  design(p:Connection,db:string,schema:string){
  const t=this.add(p,db,undefined,'','New table')
@@ -211,9 +214,9 @@ class Workspace{
  }
  // Shows what’s in a database or schema on the Objects tab.
  browse(p:Connection,database:string,schema?:string){this.last={profile:p,database,schema};this.active=undefined}
- async database(p:Connection,db:string,show:boolean){
+ async database(p:Connection,db:string){
  // PostgreSQL keeps tables in schemas, so opening one of those shows the list instead.
- if(show&&p.driver!=='postgres')this.browse(p,db)
+ if(p.driver!=='postgres')this.browse(p,db)
  else this.last={profile:p,database:db}
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }
