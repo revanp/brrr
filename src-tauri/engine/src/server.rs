@@ -1,4 +1,4 @@
-use crate::connection::{connect_pg, open, Connection};
+use crate::connection::{connect_pg, open, pg_message, Connection};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
 use bytes::BytesMut;
@@ -110,13 +110,13 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                 WHERE datallowconn AND NOT datistemplate
                   AND has_database_privilege(oid, 'CONNECT')
                 ORDER BY (datname = current_database()) DESC, datname"#;
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(sql, &[]).await.map_err(|e| pg_message(&e))?;
             let names: Vec<String> = rows.iter().map(|r| r.get::<_, String>(0)).collect();
             Ok(json!(names))
         }
         "objects" => {
             let sql = "SELECT table_name, table_schema, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name";
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(sql, &[]).await.map_err(|e| pg_message(&e))?;
             let objects: Vec<Entity> = rows
                 .iter()
                 .map(|r| Entity {
@@ -185,7 +185,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "indexes" => {
@@ -200,7 +200,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "foreignKeys" => {
@@ -212,7 +212,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "diagram" => {
@@ -224,7 +224,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             let tuples = rows
                 .iter()
                 .map(|r| {
@@ -244,7 +244,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             }
             let mut client_mut = client.simple_query("BEGIN").await;
             if let Err(e) = client_mut {
-                return Err(e.to_string());
+                return Err(pg_message(&e));
             }
             client_mut = Ok(Vec::new());
             let _ = client_mut;
@@ -256,7 +256,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                 let rows = client
                     .query(pk_sql, &[&req.schema, &req.object])
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| pg_message(&e))?;
                 let keys: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
                 let mut preview = Vec::new();
                 for edit in &req.edits {
@@ -271,7 +271,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                     let affected = client
                         .execute(&stmt.query, &refs)
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| pg_message(&e))?;
                     if affected != 1 {
                         return Err(format!(
                             "expected one changed row, got {affected}. Refresh and review the record"
@@ -291,7 +291,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                     client
                         .simple_query("COMMIT")
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| pg_message(&e))?;
                 }
                 _ => {
                     let _ = client.simple_query("ROLLBACK").await;
@@ -309,7 +309,7 @@ async fn pg_simple_query(client: &PgClient, query: &str) -> Result<QueryResult, 
     let messages = client
         .simple_query(query)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| pg_message(&e))?;
     let mut out = QueryResult::empty(Vec::new());
     let mut last_affected = None;
     for msg in messages {
