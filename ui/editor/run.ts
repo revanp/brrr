@@ -1,6 +1,5 @@
 import { get } from '../api'
 import { app,type Tab } from '../workspace/model'
-import {sampleQuery,revenueResults,demoData} from '../demo'
 
 export async function run(t:Tab,query:string){
  query=query.trim()
@@ -14,13 +13,7 @@ export async function run(t:Tab,query:string){
  if(app.history.length>100)app.history.pop()
  t.offset=0
  if(t.mongo)t.browser=false
- await t.execute(async()=>{
- if(!profile.demo)return get(operation,{...t.scope,query,sort,limit})
- const normalize=(s:string)=>s.replace(/\s/g,'').toLowerCase()
- if(normalize(query)===normalize(sampleQuery))return revenueResults
- const table=query.match(/^select\s+\*\s+from\s+(?:public\.)?(\w+)\s*;?$/i)?.[1]?.toLowerCase()
- if(table&&Object.hasOwn(demoData,table))return structuredClone(demoData[table])
- throw Error('Connect a database to run custom queries. The demo supports the sample query and SELECT * FROM a demo table.')
- })
+ await t.execute(()=>get(operation,{...t.scope,query,sort,limit}))
+ if(!t.error)app.guideStep('query')
  entry.status=(t.error?'Failed':'Completed')+' · '+t.elapsed+' ms'
 }

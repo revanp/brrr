@@ -76,7 +76,7 @@ export function TableDialog({target,task}:{target:Target;task:Task}){
  }
  const ready=data&&!(kind==='import'&&!parsed||kind==='foreign'&&reference!==referenced.data?.reference||kind==='dropColumn'&&names.length<2)
  return <Dialog title={review?'Review changes':titleFor(task,target)} busy={busy} kind="manage table-tools">
- <div className="scope">{[p.name,db,p.driver==='postgres'&&schema,item?.name].filter(Boolean).join(' / ')}{p.demo&&<small>Demo · Session only</small>}</div>
+ <div className="scope">{[p.name,db,p.driver==='postgres'&&schema,item?.name].filter(Boolean).join(' / ')}</div>
  <div className="manageBody">
  <form id="table-form" onSubmit={submit} hidden={!!review}>
  {kind==='database'&&data&&<DatabaseFields target={target} value={data.setting}/>}

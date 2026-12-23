@@ -2,7 +2,7 @@
 
 Brrr is a desktop database client for **PostgreSQL, MySQL, and MongoDB** on macOS, Windows, and Linux. Browse tables and collections, run queries in separate tabs, inspect SQL column definitions, and export results to CSV.
 
-![Brrr showing the Studio Demo explorer, SQL editor, and customer results](docs/workspace.png)
+![Brrr showing the explorer, SQL editor, and customer results](docs/workspace.png)
 
 ## Install
 
@@ -35,13 +35,13 @@ bun run start
 
 `bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
-Brrr opens **Studio Demo** with sample customer data. Try **Run**, switch to **Structure**, or select **orders** in the sidebar. The demo uses fixed results. Connect a database to run your own queries.
+On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the connection list instead.
 
 ## Workspace
 
 - Open **Brrr** in the title bar to choose a connection. Press **⌘ K** or **Ctrl K** to search tabs, database objects and actions.
 - Use **Preferences** to choose Light, Dark or System, adjust the editor and change grid density. Drag the divider above Results to resize the editor.
-- Select a table in Explorer and double-click a cell to stage an edit. **Review changes** shows the original and proposed values. Confirm to apply them. Demo edits last for the session. SQL updates require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch.
+- Select a table in Explorer and double-click a cell to stage an edit. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch.
 - Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it.
 - Use **Compare** to save a checkpoint, rerun a query in the same tab, then compare loaded rows by a unique column. Open **Schema diagram** from the command palette to see tables and relationships in the selected schema.
 
@@ -56,7 +56,7 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 
 ### Table maintenance
 
-Open the table menu or search the command palette. These actions target PostgreSQL and MySQL base tables. Studio Demo simulates schema operations in memory and does not enforce database constraints.
+Open the table menu or search the command palette. These actions target PostgreSQL and MySQL base tables.
 
 - **Duplicate table** creates an empty table with `LIKE` or copies all queryable rows with `CREATE TABLE AS SELECT`. The data copy does not preserve source keys, indexes or constraints. PostgreSQL serial defaults on structure copies can share a sequence with the original.
 - **Indexes** lists definitions and supports creating ordered multi-column indexes, including unique indexes. **Foreign keys** lists outgoing references and adds single-column relationships within the same schema.
@@ -66,9 +66,9 @@ Open the table menu or search the command palette. These actions target PostgreS
 
 ## Connect a database
 
-Click **+** next to **Explorer**, select an engine, and name the profile. Enter the host, port, username, password, and database in **Host & credentials**. MongoDB also accepts an authentication database.
+Click **+** next to **Explorer**, select an engine, and enter the host, port, username, password, and database under **Enter details**. MongoDB also accepts a login database. The name is optional; Brrr suggests one from the database and host.
 
-Alternatively, select **Connection string**. This field displays the complete string, including any credentials.
+Alternatively, choose **Paste a connection string**. Brrr picks the engine from the string. This field displays the complete string, including any credentials.
 
 | Engine | Example connection string |
 | --- | --- |
@@ -80,9 +80,9 @@ Click **Test connection**, then **Save & connect**. Select a database in the sid
 
 ### Connection options
 
-- **SSH tunnel** — Enter the SSH host, port, and user. Authenticate with a password or a private key file and optional passphrase. Supply a trusted `SHA256:…` host key fingerprint or use an existing entry in `~/.ssh/known_hosts`. The database address must be reachable from the SSH server.
-- **SSL / TLS** — Choose verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
-- **Advanced** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
+- **Connect through SSH** — Enter the SSH host, port, and user. Authenticate with a password or a private key file and optional passphrase. Supply a trusted `SHA256:…` host key fingerprint or use an existing entry in `~/.ssh/known_hosts`. The database address must be reachable from the SSH server.
+- **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
+- **Limits** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
 
 Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names and driver types are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.
 
