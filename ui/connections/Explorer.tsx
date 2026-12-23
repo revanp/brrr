@@ -108,7 +108,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  // Groups start folded, but filtering reveals every match.
  const unfolded=(name:string)=>!!app.filter||opened.includes(name)
  const title=app.alias(p,db)
- return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(p.driver==='postgres'&&place.schema)} onClick={()=>{setOpen(!expanded);void app.database(p,db,!expanded)}}/></MenuRow>
+ return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(p.driver==='postgres'&&place.schema)} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{tableActions(p,db)[0][0]}</button></>}</div>}
  {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" selected={p.driver==='postgres'&&selected&&!browsing&&place.schema===name} onClick={()=>{
@@ -148,17 +148,24 @@ function grab(e:Press,p:Connection){
  removeEventListener('pointercancel',stop)
  removeEventListener('keydown',key,true)
  }
+ // Releasing over the same row also clicks it, which would connect.
+ const swallowClick=()=>{
+ const swallow=(e:MouseEvent)=>{e.preventDefault();e.stopPropagation()}
+ addEventListener('click',swallow,true)
+ setTimeout(()=>removeEventListener('click',swallow,true))
+ }
  const drop=()=>{
  const {p:moved,over}=drag
  stop()
  if(!moved)return
- // Releasing over the same row also clicks it, which would connect.
- const swallow=(e:MouseEvent)=>{e.preventDefault();e.stopPropagation()}
- addEventListener('click',swallow,true)
- setTimeout(()=>removeEventListener('click',swallow,true))
+ swallowClick()
  if(over!==undefined)void invoke(()=>app.arrange({[p.id]:over||null}))
  }
- const key=(e:KeyboardEvent)=>{if(e.key==='Escape')stop()}
+ const key=(e:KeyboardEvent)=>{
+ if(e.key!=='Escape')return
+ if(drag.p)addEventListener('pointerup',swallowClick,{once:true})
+ stop()
+ }
  addEventListener('pointermove',move)
  addEventListener('pointerup',drop)
  addEventListener('pointercancel',stop)
