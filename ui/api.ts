@@ -36,6 +36,7 @@ function createTauriBridge(internals:TauriInternals):Bridge{
   config:(id:string)=>internals.invoke<Config|null>('profiles_config',{id}),
   pickFile:async()=>(await internals.invoke<string|null>('pick_file'))??undefined,
   save:(profile:Profile&Config)=>internals.invoke<{persistent:boolean}>('profiles_save',{profile}),
+  arrange:(folders:Record<string,string|null>)=>internals.invoke<void>('profiles_arrange',{folders}),
   remove:(id:string)=>internals.invoke<void>('profiles_remove',{id}),
   export:(csv:string)=>internals.invoke<boolean>('export_csv',{csv}),
   window:(action:'minimize'|'maximize'|'close')=>internals.invoke<void>('window_action',{action}),

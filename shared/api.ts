@@ -1,5 +1,5 @@
 export type Driver='postgres'|'mysql'|'mongo'
-export interface Profile { id:string; name:string;driver:Driver }
+export interface Profile { id:string; name:string;driver:Driver;folder?:string }
 export interface Config {uri:string;settings?:Record<string,string|boolean|number>}
 export interface Entity {name:string;schema:string;kind:string}
 export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number}
@@ -34,6 +34,7 @@ export interface Bridge{
  config(id:string):Promise<Config|null>
  pickFile():Promise<string|undefined>
  save(profile:Profile&Config):Promise<{persistent:boolean}>
+ arrange(folders:Record<string,string|null>):Promise<void>
  remove(id:string):Promise<void>
  export(csv:string):Promise<boolean>
  window(action:'minimize'|'maximize'|'close'):Promise<void>

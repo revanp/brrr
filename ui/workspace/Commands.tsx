@@ -12,7 +12,7 @@ import {Diagram} from './Diagram'
 
 export const History=observer(function History(){
  const [search,set]=useState(''),[error,fail]=useState('')
- const entries=app.history.filter(e=>[e.profile.name,e.database,e.query].join(' ').toLowerCase().includes(search.toLowerCase()))
+ const entries=app.history.filter(e=>[e.profile.title,e.database,e.query].join(' ').toLowerCase().includes(search.toLowerCase()))
  async function open(e:Run){
  const {profile:p,database:db}=e
  try{
@@ -25,7 +25,7 @@ export const History=observer(function History(){
  }
  return <Dialog title="Query history" kind="wide"><div className="dialog-form"><div className="dialog-bar"><input value={search} placeholder="Search query, database or connection" onChange={e=>set(e.target.value)}/></div>
  <div className="historyList">{error&&<small className="danger">{error}</small>}{!entries.length&&<small>{app.history.length?'No matches':'Run a query to see it here.'}</small>}
- {entries.map((e,i)=><section key={i}><div className="bar"><strong>{[e.profile.name,e.database,e.profile.driver==='mongo'&&e.item?.name].filter(Boolean).join(' / ')}</strong>{e.time}</div><pre>{e.query}</pre><div className="bar">{e.status}
+ {entries.map((e,i)=><section key={i}><div className="bar"><strong>{[e.profile.title,e.database,e.profile.driver==='mongo'&&e.item?.name].filter(Boolean).join(' / ')}</strong>{e.time}</div><pre>{e.query}</pre><div className="bar">{e.status}
  <button className="button" onClick={()=>navigator.clipboard.writeText(e.query)}>Copy</button>
  <button className="button" disabled={app.profiles.get(e.profile.id)!==e.profile||!e.profile.connected||!e.profile.databases.includes(e.database)} onClick={()=>open(e)}>Open in new tab</button></div></section>)}</div><div className="dialog-actions"><small className="aside">The last 100 runs. Cleared when you close Brrr.</small><button className="button" disabled={!app.history.length} onClick={()=>app.history.splice(0)}>Clear history</button></div></div></Dialog>
 })
@@ -37,7 +37,7 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
- ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.name,()=>connect(x),'plug'])),
+ ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.title,()=>connect(x),'plug'])),
  ['New connection',()=>editConnection(),'plus'],
  ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
  ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
@@ -48,5 +48,5 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  return <Dialog title="Command palette" kind="wide palette"><div className="dialog-form"><div className="dialog-bar"><Icon name="search"/><input placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
  if(e.key==='Enter')pick(index)
  if(choices.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set((index+choices.length+(e.key==='ArrowDown'?1:-1))%choices.length)}
- }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="dialog-actions"><small className="aside">↑ ↓ to move, ↵ to open</small><small>{p?.name}</small></div></div></Dialog>
+ }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="dialog-actions"><small className="aside">↑ ↓ to move, ↵ to open</small><small>{p?.title}</small></div></div></Dialog>
 })
