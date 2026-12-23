@@ -9,6 +9,7 @@ import {prefs,Preferences,Shortcuts} from './workspace/Preferences'
 import {UpdateDialog,updates} from './workspace/Updates'
 import {Diagram} from './workspace/Diagram'
 import {NoTabs} from './workspace/NoTabs'
+import {Objects} from './workspace/Objects'
 import {Editor,Tabs} from './editor/Editor'
 import {TableDesigner} from './tables/TableDesigner'
 import {Results} from './results/Results'
@@ -43,7 +44,11 @@ function keys(e:KeyboardEvent){
 const App=observer(function App(){
  const [collapsed,set]=useState(false)
  const t=app.active,place=app.place,online=t?.profile??app.online
- function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
+ // The Objects tab comes first, as undefined.
+ function step(delta:number){
+ const all=[undefined,...app.tabs],next=all[(all.indexOf(t)+delta+all.length)%all.length]
+ if(next)app.select(next);else app.active=undefined
+ }
  useEffect(()=>{
  const suppressMenu=(e:MouseEvent)=>{
  const el=e.target
@@ -63,7 +68,7 @@ const App=observer(function App(){
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
  <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
- <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/><TableDesigner key={t.id} t={t}/></div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&<NoTabs at={place} search={palette}/>}</div>
+ <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/><TableDesigner key={t.id} t={t}/></div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&(place||app.tabs.length?<main className="main design"><div className="editor-panel"><Tabs/>{place?<Objects key={[place.profile.id,place.database,place.schema].join('/')} at={place}/>:<NoTabs/>}</div></main>:<NoTabs/>)}</div>
  <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
  {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
