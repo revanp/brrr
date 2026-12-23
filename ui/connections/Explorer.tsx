@@ -13,7 +13,7 @@ import {GettingStarted} from '../workspace/GettingStarted'
 
 export type Action=[string,()=>unknown,Glyph?]
 export function profileActions(p:Connection):Action[]{
- return [['Edit connection',()=>editConnection(p),'database'],p.connected?['Close connection',()=>app.disconnect(p),'plug']:['Connect',()=>connect(p),'plug']]
+ return [['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const target={p,db,item,schema:item?.schema||(app.active?.profile===p&&app.active.database===db&&app.active.object?.schema)||'public'}
@@ -70,8 +70,8 @@ function MenuRow({children,label,actions,style='tree-profile',group}:{children:R
 function Collapse({open,children}:{open:boolean;children:ReactNode}){
  return <div className="tree-collapse" data-open={open?'true':'false'}><div className="tree-collapse-inner"><div className="tree-children">{children}</div></div></div>
 }
-function Row({label,onClick,glyph='database',iconClass,open,selected,meta}:{label:string;onClick:()=>void;glyph?:Glyph;iconClass?:string;open?:boolean;selected?:boolean;meta?:string}){
- return <button className={'tree-row'+(selected?' current':'')} title={label} onClick={onClick}>{open!==undefined&&<span className={'tree-caret'+(open?' open':'')}><Icon name="chevron"/></span>}<Icon name={glyph} className={iconClass}/><span className="tree-name">{label}</span>{meta&&<span className="tree-meta">{meta}</span>}</button>
+function Row({label,onClick,glyph='database',iconClass,open,selected,meta,live}:{label:string;onClick:()=>void;glyph?:Glyph;iconClass?:string;open?:boolean;selected?:boolean;meta?:string;live?:boolean}){
+ return <button className={'tree-row'+(selected?' current':'')} title={label} onClick={onClick}>{open!==undefined&&<span className={'tree-caret'+(open?' open':'')}><Icon name="chevron"/></span>}<Icon name={glyph} className={iconClass}/><span className="tree-name">{label}</span>{live&&<><i className="online-dot" aria-hidden="true"/><span className="sr-only">connected</span></>}{meta&&<span className="tree-meta">{meta}</span>}</button>
 }
 const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const active=app.active,selected=active?.profile===p&&active.database===db
@@ -104,7 +104,8 @@ export const Explorer=observer(function Explorer(){
  <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
  <nav id="tree" className="tree">{profiles.map(p=><div key={p.id}>
  <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)}>
- <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
+ <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
+ {p.connected&&<Tool name="unplug" title={'Disconnect '+p.name} onClick={()=>app.disconnect(p)}/>}
  </MenuRow>
  <Collapse open={p.opened}>
  {!p.databases.length&&<div className="tree-note">{p.connected?'No databases found':'Not connected'}</div>}

@@ -199,7 +199,7 @@ class Workspace{
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
- if(tabs.length&&!confirm('Close '+(db??p.name)+' and '+tabs.length+' tab(s)? Unsaved queries and edits will be lost.'))return
+ if(tabs.length&&!confirm((db===undefined?'Disconnect from '+p.name:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
