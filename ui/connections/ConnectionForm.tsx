@@ -7,22 +7,24 @@ import {engines} from '../engines'
 import {Icon,Tool} from '../Icon'
 import {engineOf,explain,suggestName} from './explain'
 import {Fold} from './Fold'
+import {Combo} from '../tables/Combo'
 
 const ports={postgres:'5432',mysql:'3306',mongo:'27017'}
 const users={postgres:'e.g. postgres',mysql:'e.g. root',mongo:'Leave blank if there’s no login'}
 type Feedback={tone:'ok'|'busy'|'err';text:string;detail?:string}
 export function connect(p:Connection){return app.connect(p,()=>void editConnection(p,true))}
-export async function editConnection(p?:Connection,missing=false,driver?:Driver){
+export async function editConnection(p?:Connection,missing=false,driver?:Driver,folder?:string){
  try{
  const config=p&&!missing?await api?.config(p.id):null
- app.modal=<ConnectionForm profile={p} config={config??undefined} initialDriver={driver}/>
+ app.modal=<ConnectionForm profile={p} config={config??undefined} initialDriver={driver} initialFolder={folder}/>
  }catch(e){app.toast(message(e))}
 }
-function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Connection;config?:Config;initialDriver?:Driver}){
+function ConnectionForm({profile:p,config,initialDriver='postgres',initialFolder=''}:{profile?:Connection;config?:Config;initialDriver?:Driver;initialFolder?:string}){
  const defaults=config?.settings??{}
  const [driver,choose]=useState<Driver>(p?.driver??initialDriver)
  const [uri,setUri]=useState(!!config?.uri),[ssh,setSSH]=useState(!!defaults.ssh),[key,setKey]=useState(defaults.method==='key'),[tls,setTLS]=useState(defaults.tlsMode==='verify')
  const [busy,setBusy]=useState(false),[feedback,say]=useState<Feedback|undefined>(p&&!config?{tone:'busy',text:'Please enter the details again. They couldn’t be read from your system keyring.'}:undefined)
+ const [folder,setFolder]=useState(p?.folder??initialFolder)
  const form=useRef<HTMLFormElement>(null)
  const [suggested,suggest]=useState(suggestName(engines[driver].name,'localhost',''))
  useLayoutEffect(()=>{(form.current!.querySelector<HTMLInputElement>(uri?'[name=uri]':'[name=user]'))?.focus()},[uri])
@@ -61,9 +63,10 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  try{
  await get('test',{driver,uri,settings})
  if(!save)return say({tone:'ok',text:'It works! Save it to start exploring.'})
- const profile={id:p?.id??crypto.randomUUID(),name,driver}
+ const profile={id:p?.id??crypto.randomUUID(),name,driver,folder:folder.trim()||undefined}
  const {persistent}=await api.save({...profile,uri,settings})
  if(p)app.remove(tabs)
+ app.keepFolders()
  const next=new Connection(profile)
  app.profiles.set(profile.id,next);app.firstRun=false;app.close()
  if(!persistent)app.toast('Keyring unavailable. Re-enter details after restart.')
@@ -86,6 +89,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  <div className={driver==='mongo'?'pair':''}>{field('db','Database',{placeholder:'Optional',hint:driver==='postgres'?'If blank, PostgreSQL uses the one named after your username.':'Leave blank to choose after connecting.'})}{driver==='mongo'&&field('authSource','Login database',{placeholder:'Optional',hint:'Where your user was created, usually admin.'})}</div></fieldset>
  <fieldset hidden={!uri} disabled={!uri}>{field('uri','Connection string',{required:true,initial:config?.uri,placeholder:engines[driver].sample,hint:<>Looks like <code>{engines[driver].sample}</code></>})}</fieldset>
  {field('name','Name this connection',{initial:p?.name,placeholder:suggested,hint:'Optional. This is how it appears in your list.'})}
+ <label>Folder<Combo label="Folder" placeholder="No folder" value={folder} onChange={setFolder} options={app.folders}/><small>Optional. Groups connections, like staging and production of one project.</small></label>
  <div className="more"><Fold title="Connect through SSH" note={ssh?'On':'For databases you can only reach through another server'} open={!!defaults.ssh}><div>
  <label className="toggle"><input name="ssh" type="checkbox" checked={ssh} onChange={e=>setSSH(e.target.checked)}/>Use an SSH tunnel</label>
  <fieldset hidden={!ssh} disabled={!ssh}><div className="pair address">{field('jumpHost','SSH host',{required:true})}{field('jumpPort','Port',{required:true,initial:'22',type:'number'})}</div>

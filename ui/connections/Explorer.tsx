@@ -1,8 +1,9 @@
-import {useState,useEffect,useLayoutEffect,useRef,type ReactNode} from 'react'
+import {useState,useEffect,useLayoutEffect,useRef,type PointerEvent as Press,type ReactNode} from 'react'
+import {observable} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {Entity} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
-import {message} from '../api'
+import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
 import {systemDatabases} from '../schema'
@@ -19,11 +20,13 @@ export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
  if(p.connected)actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ for(const name of app.folders)if(name!==p.folder)actions.push(['Move to '+name,()=>app.arrange({[p.id]:name}),'folder'])
+ if(p.folder)actions.push(['Move out of '+p.folder,()=>app.arrange({[p.id]:null}),'folder'])
  actions.push(['Remove connection',()=>app.forget(p),'x'])
  return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
- const target={p,db,item,schema:item?.schema||(app.active?.profile===p&&app.active.database===db&&app.active.object?.schema)||'public'},mongo=p.driver==='mongo'
+ const target={p,db,item,schema:item?.schema||(app.place?.profile===p&&app.place.database===db&&app.place.schema)||'public'},mongo=p.driver==='mongo'
  const open=(task:Task,glyph:Glyph='table',scope:Target=target):Action=>[mongo?titles[task].replace('table','collection'):titles[task],()=>{app.modal=<TableDialog task={task} target={scope}/>},glyph]
  const create:Action=mongo?open('create','plus',{...target,item:undefined}):['Create table',()=>app.design(p,db,target.schema),'plus']
  if(item){
@@ -46,7 +49,7 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
 export async function invoke(fn:Action[1]){
  try{await fn()}catch(e){app.toast(message(e))}
 }
-function MenuRow({children,label,actions,style='tree-profile',group}:{children:ReactNode;label:string;actions:Action[];style?:string;group?:string}){
+export function MenuRow({children,label,actions,style='tree-profile',group,onPointerDown}:{children:ReactNode;label:string;actions:Action[];style?:string;group?:string;onPointerDown?:(e:Press)=>void}){
  const ref=useRef<HTMLDivElement>(null),menu=useRef<HTMLDivElement>(null)
  const [point,set]=useState<[number,number]>()
  useLayoutEffect(()=>{
@@ -69,7 +72,7 @@ function MenuRow({children,label,actions,style='tree-profile',group}:{children:R
  if(el.matches(':popover-open'))el.hidePopover()
  }
  },[point])
- return <div className={style} ref={ref} data-group={group} onContextMenu={e=>{if(actions.length){e.preventDefault();e.stopPropagation();set([e.clientX,e.clientY])}}}>{children}
+ return <div className={style} ref={ref} data-group={group} onPointerDown={onPointerDown} onContextMenu={e=>{if(actions.length){e.preventDefault();e.stopPropagation();set([e.clientX,e.clientY])}}}>{children}
  {!!actions.length&&<Tool title={'Actions for '+label} name="dots" onClick={()=>{const rect=ref.current!.getBoundingClientRect();set([rect.right-24,rect.bottom])}}/>}
  {point&&<div className="object-menu" ref={menu} popover="manual" onKeyDown={e=>{
  if(!['ArrowUp','ArrowDown'].includes(e.key))return
@@ -85,7 +88,8 @@ function Row({label,onClick,glyph='database',iconClass,open,selected,meta,live}:
  return <button className={'tree-row'+(selected?' current':'')} title={label} onClick={onClick}>{open!==undefined&&<span className={'tree-caret'+(open?' open':'')}><Icon name="chevron"/></span>}<Icon name={glyph} className={iconClass}/><span className="tree-name">{label}</span>{live&&<><i className="online-dot" aria-hidden="true"/><span className="sr-only">connected</span></>}{meta&&<span className="tree-meta">{meta}</span>}</button>
 }
 const Database=observer(function Database({p,db}:{p:Connection;db:string}){
- const active=app.active,selected=active?.profile===p&&active.database===db
+ const active=app.active,place=app.place,selected=place?.profile===p&&place.database===db
+ const browsing=active?.profile===p&&active.database===db&&!!active.object
  const [opened,set]=useState<string[]>([])
  const [open,setOpen]=useState(selected)
  const expanded=open||(selected&&!p.objects.has(db))
@@ -104,20 +108,90 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  // Groups start folded, but filtering reveals every match.
  const unfolded=(name:string)=>!!app.filter||opened.includes(name)
  const title=app.alias(p,db)
- return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
+ return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(p.driver==='postgres'&&place.schema)} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{tableActions(p,db)[0][0]}</button></>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
- <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" selected={p.driver==='postgres'&&selected&&!browsing&&place.schema===name} onClick={()=>{
+ if(opened.includes(name))return set(opened.filter(x=>x!==name))
+ set([...opened,name])
+ if(p.driver==='postgres')app.browse(p,db,name)
+ }}/></MenuRow>
+ <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={selected&&browsing&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
-export const Explorer=observer(function Explorer(){
- const profiles=[...app.profiles.values()]
- return <aside className="sidebar">
- <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={app.refresh}/></span></div>
- <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
- <nav id="tree" className="tree">{profiles.map(p=><div key={p.id}>
- <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)}>
+function Refresh(){
+ const [spinning,set]=useState(false)
+ const busy=useRef(false)
+ async function run(){
+ if(busy.current)return
+ busy.current=true;set(true)
+ await app.refresh()
+ busy.current=false
+ }
+ // Stop only at the end of a turn, so a fast refresh still shows one full spin.
+ return <span className={spinning?'spinning':undefined} onAnimationIteration={()=>{if(!busy.current)set(false)}}><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={()=>void run()}/></span>
+}
+const drag=observable<{p?:Connection;over?:string;x:number;y:number}>({x:0,y:0},{p:observable.ref})
+// Pointer events instead of HTML drag and drop, which Tauri’s own file-drop handling blocks on Windows.
+function grab(e:Press,p:Connection){
+ if(e.button||(e.target as Element).closest('.icon-button,.object-menu'))return
+ const {clientX,clientY}=e
+ const move=(e:PointerEvent)=>{
+ if(!drag.p&&Math.hypot(e.clientX-clientX,e.clientY-clientY)<5)return
+ const over=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-folder]')?.dataset.folder
+ Object.assign(drag,{p,x:e.clientX,y:e.clientY,over:over===(p.folder??'')?undefined:over})
+ }
+ const stop=()=>{
+ drag.p=drag.over=undefined
+ removeEventListener('pointermove',move)
+ removeEventListener('pointerup',drop)
+ removeEventListener('pointercancel',stop)
+ removeEventListener('keydown',key,true)
+ }
+ // Releasing over the same row also clicks it, which would connect.
+ const swallowClick=()=>{
+ const swallow=(e:MouseEvent)=>{e.preventDefault();e.stopPropagation()}
+ addEventListener('click',swallow,true)
+ setTimeout(()=>removeEventListener('click',swallow,true))
+ }
+ const drop=()=>{
+ const {p:moved,over}=drag
+ stop()
+ if(!moved)return
+ swallowClick()
+ if(over!==undefined)void invoke(()=>app.arrange({[p.id]:over||null}))
+ }
+ const key=(e:KeyboardEvent)=>{
+ if(e.key!=='Escape')return
+ if(drag.p)addEventListener('pointerup',swallowClick,{once:true})
+ stop()
+ }
+ addEventListener('pointermove',move)
+ addEventListener('pointerup',drop)
+ addEventListener('pointercancel',stop)
+ addEventListener('keydown',key,true)
+}
+const Ghost=observer(function Ghost(){
+ return drag.p?<div className="drag-ghost" style={{left:drag.x+12,top:drag.y+8}}><Icon name={drag.p.driver} className={'driver-icon '+drag.p.driver}/>{drag.p.name}</div>:null
+})
+function FolderName({initial='',save,close}:{initial?:string;save:(name:string)=>unknown;close:()=>void}){
+ const done=useRef(false)
+ function finish(value:string,leaving:boolean){
+ if(done.current)return
+ const name=value.trim(),taken=name!==initial&&app.folders.includes(name)
+ if(taken)app.toast('There’s already a folder called '+name+'.')
+ if(taken&&!leaving)return
+ done.current=true;close()
+ if(name&&name!==initial&&!taken)void invoke(()=>save(name))
+ }
+ return <div className="tree-row folder-name"><Icon name="folder"/><input autoFocus aria-label="Folder name" placeholder="Folder name" autoComplete="off" spellCheck={false} defaultValue={initial} onFocus={e=>e.currentTarget.select()} onBlur={e=>finish(e.currentTarget.value,true)} onKeyDown={e=>{
+ if(e.key==='Enter'&&!e.nativeEvent.isComposing)finish(e.currentTarget.value,false)
+ if(e.key==='Escape'){done.current=true;close()}
+ }}/></div>
+}
+const Profile=observer(function Profile({p}:{p:Connection}){
+ return <div>
+ <MenuRow style={'tree-profile driver-'+p.driver+(app.place?.profile===p?' current':'')} label={p.name} actions={profileActions(p)} onPointerDown={e=>grab(e,p)}>
  <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
  {p.connected&&<Tool name="unplug" title={'Disconnect '+p.name} onClick={()=>app.disconnect(p)}/>}
  </MenuRow>
@@ -125,7 +199,30 @@ export const Explorer=observer(function Explorer(){
  {!p.databases.length&&<div className="tree-note">{p.connected?'No databases found':'Not connected'}</div>}
  {p.databases.map(db=><Database key={db} p={p} db={db}/>)}
  </Collapse>
- </div>)}</nav>
+ </div>
+})
+const Folder=observer(function Folder({name,profiles}:{name:string;profiles:Connection[]}){
+ const key=JSON.stringify(['folderClosed',name])
+ const [open,set]=useState(()=>!localStorage.getItem(key)),[renaming,rename]=useState(false)
+ // Filtering reveals every match, as it does for schemas.
+ const shown=open||!!app.filter
+ function toggle(){
+ if(open)localStorage.setItem(key,'1');else localStorage.removeItem(key)
+ set(!open)
+ }
+ return <div className="tree-folder" data-folder={name} data-drop={drag.over===name}>
+ {renaming?<FolderName initial={name} save={next=>app.renameFolder(name,next)} close={()=>rename(false)}/>:<MenuRow label={name} actions={[['New connection here',()=>editConnection(undefined,false,undefined,name)],['Rename folder',()=>rename(true)],[profiles.length?'Ungroup connections':'Delete folder',()=>app.renameFolder(name,null)]]}>
+ <Row label={name} glyph="folder" open={shown} live={!shown&&profiles.some(p=>p.connected)} meta={profiles.length?String(profiles.length):undefined} onClick={toggle}/>
+ </MenuRow>}
+ <Collapse open={shown}>{!profiles.length&&<div className="tree-note">Drag a connection here.</div>}{profiles.map(p=><Profile key={p.id} p={p}/>)}</Collapse>
+ </div>
+})
+export const Explorer=observer(function Explorer(){
+ const profiles=[...app.profiles.values()],[naming,setNaming]=useState(false)
+ return <aside className="sidebar">
+ <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool id="new-folder" title="New folder" name="folder" onClick={()=>setNaming(true)}/><Refresh/></span></div>
+ <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
+ <nav id="tree" className="tree" data-folder="" data-drop={drag.over===''}>{naming&&<FolderName save={value=>app.keepFolders([...app.folders,value])} close={()=>setNaming(false)}/>}{app.folders.map(name=><Folder key={name} name={name} profiles={profiles.filter(p=>p.folder===name)}/>)}{profiles.filter(p=>!p.folder).map(p=><Profile key={p.id} p={p}/>)}</nav><Ghost/>
  <GettingStarted/>
- <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>⌘ ,</small></button></aside>
+ <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>{mac?'⌘':'Ctrl'} ,</small></button></aside>
 })

@@ -50,6 +50,7 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to 
 Right-click an explorer row or use its **…** menu. The command palette also offers actions for the active tab.
 
 - **Close database** closes tabs for that database and clears its cached object list. The database stays in the explorer so you can reopen it. **Disconnect** (also the plug button on a connected host) closes the whole profile and keeps its saved settings. A green dot marks connected hosts. **Edit connection** opens those settings. **Remove connection** forgets the profile and its saved password; the server isn't touched.
+- **Folders** group connections, for example staging and production of one project. Click the folder button above the explorer, type a name, then drag connections into it. Drag one to the empty space below the list to take it out. The connection menu also has **Move to**. **Ungroup connections** removes a folder and keeps its connections.
 - **Create database** is in the connection menu. PostgreSQL offers an owner, encoding, collation order and character classification; MySQL offers a character set and collation. The SQL preview shows what will run. MongoDB asks for a first collection, because it only keeps databases that have one.
 - **Create schema** is in the menu of a PostgreSQL database, with an optional owner. Empty schemas are listed too, and each schema's menu can create a table in it.
 - **Drop database** is in the database menu and requires the exact name. It isn't offered for system databases, and it refuses the database a PostgreSQL or MySQL connection signs in through. Servers may also refuse while other clients are connected.
@@ -83,7 +84,7 @@ Alternatively, choose **Paste a connection string**. Brrr picks the engine from 
 | MySQL | `mysql://user:password@localhost:3306/mydb` |
 | MongoDB | `mongodb://localhost:27017` |
 
-Click **Test connection**, then **Save & connect**. Select a database in the sidebar. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
+Click **Test connection**, then **Save & connect**. Click a database in the explorer to list its tables on the **Objects** tab, which always comes first. On PostgreSQL, open a schema. Select a table there to edit or drop it, or double-click to open it. Use **New query** in the title bar to write a query on the selected database. The highlighted database is the one new queries use. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
 
 ### Connection options
 
@@ -91,7 +92,7 @@ Click **Test connection**, then **Save & connect**. Select a database in the sid
 - **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
 - **Limits** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
 
-Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names and driver types are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.
+Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names, driver types and folder names are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.
 
 ## Work with data
 

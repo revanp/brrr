@@ -29,8 +29,8 @@ export function Combo({value,onChange,options,label,placeholder}:{value:string;o
  if(fresh.current)e.currentTarget.select()
  fresh.current=false;setOpen(true)
  }} onBlur={()=>{setOpen(false);move(-1)}} onChange={e=>{onChange(e.target.value);setOpen(true);move(-1)}} onKeyDown={e=>{
- if(e.key==='Escape'&&visible){e.stopPropagation();setOpen(false)}
- if(e.key==='Enter'&&visible&&shown[index])pick(shown[index])
+ if(e.key==='Escape'&&visible){e.preventDefault();e.stopPropagation();setOpen(false)}
+ if(e.key==='Enter'&&visible&&shown[index]){e.preventDefault();pick(shown[index])}
  if(shown.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();setOpen(true);move((index+(e.key==='ArrowDown'?1:-1)+shown.length)%shown.length)}
  }}/>
  {visible&&<div className="combo-list" ref={list} popover="manual">{shown.map((o,i)=><button type="button" key={o} tabIndex={-1} className={i===index?'current':''} onPointerDown={e=>e.preventDefault()} onClick={()=>pick(o)}>{o}</button>)}</div>}</>

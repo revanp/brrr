@@ -19,6 +19,9 @@ export class Connection {
  get id(){return this.profile.id}
  get driver(){return this.profile.driver}
  get name(){return this.profile.name}
+ get folder(){return this.profile.folder}
+ // Projects often reuse names like “staging”, so say which folder it’s in.
+ get title(){return this.folder?this.folder+' / '+this.name:this.name}
  async load(database:string){
  if(!database)return
  this.failed.delete(database)
@@ -117,12 +120,13 @@ export class Tab{
  }
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
-export interface Place {profile:Connection;database:string}
+export interface Place {profile:Connection;database:string;schema?:string}
 export interface Guide {connect:boolean;table:boolean;query:boolean;closed:boolean}
 let timer:number
 class Workspace{
  profiles=new Map<string,Connection>()
  tabs:Tab[]=[]
+ // Without an active tab, the Objects tab is showing.
  active?:Tab
  filter=''
  connecting=''
@@ -133,24 +137,32 @@ class Workspace{
  last?:Place
  loaded?:boolean
  guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
+ // Profiles only name the folder they’re in, so this list is what keeps empty folders.
+ kept=JSON.parse(localStorage.getItem('folders')??'[]') as string[]
  aliases=observable.map<string,string>()
  serial=0
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
- get online(){
- if(this.active)return this.active.profile
+ get folders(){return [...new Set([...this.kept,...[...this.profiles.values()].flatMap(p=>p.folder??[])])].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
+ // The connection to talk about when no database is chosen yet.
+ get host(){
  const last=this.last?.profile
  return last?.connected&&this.profiles.get(last.id)===last?last:[...this.profiles.values()].find(p=>p.connected)
  }
- // Where new queries go: the active tab, or a database that is still open once every tab is closed.
+ // Where new queries go: the database last chosen in the explorer or by switching tabs.
  get place():Place|undefined{
- if(this.active)return this.active
- const profile=this.online
- if(!profile)return
- const database=this.last?.profile===profile&&profile.objects.has(this.last.database)?this.last.database:[...profile.objects.keys()][0]
- return database===undefined?undefined:{profile,database}
+ const {last,host,active}=this
+ if(last&&host===last.profile&&host.databases.includes(last.database))return last
+ if(active)return this.placeOf(active)
+ const database=host&&[...host.objects.keys()][0]
+ return host&&database!==undefined?{profile:host,database}:undefined
  }
+ placeOf(tab:Tab):Place{
+ const {profile,database,object}=tab,last=this.last
+ return {profile,database,schema:object?.schema||(last?.profile===profile&&last.database===database?last.schema:undefined)}
+ }
+ get online(){return this.place?.profile??this.host}
  get welcome(){return this.loaded===undefined||this.firstRun}
  skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
  startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
@@ -172,9 +184,12 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;this.last=this.placeOf(tab);tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
- const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
+ const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t)
+ // A database’s menu works before it was ever opened.
+ if(!p.objects.has(db))p.load(db).catch(e=>this.toast(message(e)))
+ return t
  }
  design(p:Connection,db:string,schema:string){
  const t=this.add(p,db,undefined,'','New table')
@@ -185,17 +200,24 @@ class Workspace{
  if(open){this.select(open);return}
  this.add(p,db,item,'',item.name).designer=true
  }
- query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
+ query(text?:string,label?:string){
+ const at=this.place,t=this.active
+ if(at)return this.add(at.profile,at.database,t?.profile===at.profile&&t.database===at.database?t.object:undefined,text,label)
+ }
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
  if(this.active&&list.includes(this.active)){
- this.last={profile:this.active.profile,database:this.active.database}
- this.active=this.tabs.at(-1)
+ const next=this.tabs.at(-1)
+ this.active=next
+ if(next)this.last=this.placeOf(next)
  }
  }
+ // Shows what’s in a database or schema on the Objects tab.
+ browse(p:Connection,database:string,schema?:string){this.last={profile:p,database,schema};this.active=undefined}
  async database(p:Connection,db:string){
- const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.designer)
- if(t)this.select(t);else this.add(p,db)
+ // PostgreSQL keeps tables in schemas, so opening one of those shows the list instead.
+ if(p.driver!=='postgres')this.browse(p,db)
+ else this.last={profile:p,database:db}
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }
  open(p:Connection,db:string,item:Entity){
@@ -223,20 +245,39 @@ class Workspace{
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
- if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.name:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
+ if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.title:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
  p.connected=p.opened=false;p.databases=[];p.objects.clear()
- }else p.objects.delete(db)
+ }else{
+ p.objects.delete(db)
+ if(this.last?.profile===p&&this.last.database===db)this.last={profile:p,database:''}
+ }
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
+ }
+ keepFolders(names=this.folders){this.kept=names;localStorage.setItem('folders',JSON.stringify(names))}
+ async arrange(folders:Record<string,string|null>){
+ this.keepFolders()
+ await api?.arrange(folders)
+ for(const [id,folder] of Object.entries(folders)){
+ const p=this.profiles.get(id)
+ if(p)p.profile={...p.profile,folder:folder??undefined}
+ }
+ }
+ // Moves everything in a folder to another name, or out of it, and drops the old name.
+ async renameFolder(old:string,name:string|null){
+ const members=[...this.profiles.values()].filter(p=>p.folder===old)
+ if(members.length)await this.arrange(Object.fromEntries(members.map(p=>[p.id,name])))
+ this.keepFolders([...this.folders.filter(f=>f!==old&&f!==name),...(name?[name]:[])])
  }
  async forget(p:Connection){
  const tabs=this.tabs.filter(t=>t.profile===p)
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
- if(!api||!await ask('Remove '+p.name+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
+ if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
  await api.remove(p.id)
+ this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)
  return true
  }

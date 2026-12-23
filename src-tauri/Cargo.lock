@@ -403,7 +403,7 @@ dependencies = [
 
 [[package]]
 name = "brrr"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "brrr-engine",
  "serde",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "brrr-engine"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bytes",
  "futures-util",

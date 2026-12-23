@@ -1,12 +1,11 @@
 import type {ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
-import {app,type Place} from './model'
+import {app} from './model'
 import {connect,editConnection} from '../connections/ConnectionForm'
 import {createDatabase} from '../connections/Explorer'
 import {Icon} from '../Icon'
-import {mac} from '../api'
 
-export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>void}){
+export const NoTabs=observer(function NoTabs(){
  const connecting=app.profiles.get(app.connecting)
  const online=app.online
  const previous=app.last&&app.profiles.get(app.last.profile.id)
@@ -15,11 +14,6 @@ export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>v
  let title:string,text:ReactNode,actions:ReactNode
  if(connecting){
  title='Connecting…';text=<>Waking up <strong>{connecting.name}</strong>. This should only take a moment.</>
- }else if(at){
- title='All quiet here'
- text=<>Pick a {at.profile.driver==='mongo'?'collection':'table'} in the explorer, or start a fresh query on <strong>{app.alias(at.profile,at.database)||at.profile.name}</strong>.</>
- actions=<><button className="button primary" id="emptyQuery" onClick={()=>app.query()}><Icon name="plus"/>New query</button>
- <button className="button" id="emptySearch" onClick={search}><Icon name="search"/>Search <kbd>{mac?'⌘':'Ctrl'} K</kbd></button></>
  }else if(online){
  title=online.databases.length?'Pick a database':'No databases yet'
  text=online.databases.length?<>You’re connected to <strong>{online.name}</strong>. Choose a database in the explorer to see what’s inside.</>:<>You’re connected to <strong>{online.name}</strong>, but there are no databases here that you can open.</>
@@ -33,5 +27,5 @@ export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>v
  }else{
  title='No connections yet';text='Whenever you’re ready, add a database and we’ll take it from there.';actions=add
  }
- return <main id="no-tabs"><div><img src="brrr.png" width="76" alt=""/><h2>{title}</h2><p>{text}</p>{actions&&<div className="bar">{actions}</div>}</div></main>
+ return <section id="no-tabs"><div><img src="brrr.png" width="76" alt=""/><h2>{title}</h2><p>{text}</p>{actions&&<div className="bar">{actions}</div>}</div></section>
 })

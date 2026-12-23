@@ -41,6 +41,32 @@ describe('updater helpers',()=>{
 })
 
 describe('generate-latest-json',()=>{
+ test('maps each signed package format to its own installer target',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'brrr-update-test-'))
+  try{
+   const targets={
+    'linux-x86_64':'linux-x64-Brrr_0.3.1_amd64.AppImage',
+    'linux-x86_64-deb':'linux-x64-Brrr_0.3.1_amd64.deb',
+    'linux-x86_64-rpm':'linux-x64-Brrr-0.3.1-1.x86_64.rpm',
+    'windows-x86_64':'windows-x64-Brrr_0.3.1_x64-setup.exe',
+    'windows-x86_64-msi':'windows-x64-Brrr_0.3.1_x64_en-US.msi',
+   }
+   for(const name of Object.values(targets)){
+    fs.writeFileSync(path.join(dir,name),'bin')
+    fs.writeFileSync(path.join(dir,`${name}.sig`),`sig-${name}\n`)
+   }
+
+   const {platforms}=buildLatestJson({filesDir:dir,repo:'revanp/brrr',tag:'v0.3.1',version:'0.3.1'})
+
+   expect(platforms).toEqual(Object.fromEntries(Object.entries(targets).map(([key,name])=>[key,{
+    signature:`sig-${name}`,
+    url:`https://github.com/revanp/brrr/releases/download/v0.3.1/${name}`,
+   }])))
+  }finally{
+   fs.rmSync(dir,{recursive:true,force:true})
+  }
+ })
+
  test('maps prefixed signed artifacts into Tauri v2 updater manifest',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'brrr-update-test-'))
   try{

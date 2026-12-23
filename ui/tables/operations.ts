@@ -85,11 +85,12 @@ export async function apply(target:Target,review:Plan){
  await p.load(db)
  if(kind==='createSchema'){app.filter='';app.toast(change.name+' is ready in '+app.alias(p,db)+'.');return}
  if(kind==='renameSchema'){
+ if(app.last?.profile===p&&app.last.database===db&&app.last.schema===schema)app.last.schema=change.name
  app.remove(related.filter(t=>t.designer))
  for(const t of related)if(t.object)t.object={...t.object,schema:change.name}
  app.toast(schema+' is now '+change.name+'.');return
  }
- if(kind==='dropSchema'){app.toast(change.name+' was dropped.');return}
+ if(kind==='dropSchema'){if(app.last?.profile===p&&app.last.database===db&&app.last.schema===change.name)app.last.schema=undefined;app.toast(change.name+' was dropped.');return}
  if(change.kind==='drop')return
  const name=['create','duplicate','rename'].includes(change.kind)?change.name:item?.name
  const updated=p.objects.get(db)?.find(o=>o.name===name&&(p.driver!=='postgres'||o.schema===schema))
