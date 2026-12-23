@@ -10,6 +10,7 @@ export class Connection {
  opened=false
  databases:string[]=[]
  objects=observable.map<string,Entity[]>([],{deep:false})
+ failed=observable.map<string,string>()
  constructor(public profile:Profile){
  makeAutoObservable(this)
  }
@@ -18,8 +19,11 @@ export class Connection {
  get name(){return this.profile.name}
  async load(database:string){
  if(!database)return
+ this.failed.delete(database)
+ try{
  const items=await get('objects',{connection:this.id,database})
  if(this.connected)this.objects.set(database,items)
+ }catch(e){this.failed.set(database,message(e));throw e}
  }
  async columns(database:string,item:Entity):Promise<Result>{
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
@@ -101,6 +105,7 @@ export class Tab{
  }
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
+export interface Place {profile:Connection;database:string}
 export interface Guide {connect:boolean;table:boolean;query:boolean;closed:boolean}
 let timer:number
 class Workspace{
@@ -112,17 +117,25 @@ class Workspace{
  notice=''
  history:Run[]=[]
  modal:ReactNode=null
- welcome=true
+ firstRun=false
+ last?:Place
  loaded?:boolean
- skipped=!!localStorage.getItem('skipped')
  guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
  aliases=observable.map<string,string>()
  serial=0
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
- get firstRun(){return !!this.loaded&&!this.skipped&&!this.profiles.size}
- skip(){this.startGuide();this.skipped=true;localStorage.setItem('skipped','1')}
+ // Where new queries go: the active tab, or whatever is still connected once every tab is closed.
+ get place():Place|undefined{
+ if(this.active)return this.active
+ const last=this.last
+ if(last?.profile.connected&&this.profiles.get(last.profile.id)===last.profile)return last
+ const profile=[...this.profiles.values()].find(p=>p.connected&&p.databases.length)
+ return profile&&{profile,database:profile.databases[0]}
+ }
+ get welcome(){return this.loaded===undefined||this.firstRun}
+ skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
  startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
  saveGuide(guide:Guide){this.guide=guide;localStorage.setItem('guide',JSON.stringify(guide))}
  guideStep(step:'connect'|'table'|'query'){
@@ -133,7 +146,7 @@ class Workspace{
  if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
  }
  async init(){
- try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
+ try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
  toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
  close(){this.modal=null}
@@ -142,15 +155,17 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;this.welcome=false;tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }
- query(text?:string,label?:string){const t=this.active;if(t)return this.add(t.profile,t.database,t.object,text,label)}
+ query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
- if(this.active&&list.includes(this.active))this.active=this.tabs.at(-1)
- if(!this.active)this.welcome=true
+ if(this.active&&list.includes(this.active)){
+ this.last={profile:this.active.profile,database:this.active.database}
+ this.active=this.tabs.at(-1)
+ }
  }
  async database(p:Connection,db:string){
  const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser)
@@ -183,7 +198,7 @@ class Workspace{
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
- if(tabs.length&&!confirm('Close '+(db??p.name)+' and '+tabs.length+' tab(s)? Unsaved queries and edits will be lost.'))return
+ if(tabs.length&&!confirm((db===undefined?'Disconnect from '+p.name:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
@@ -193,11 +208,11 @@ class Workspace{
  }catch(e){this.toast(message(e))}
  }
  async refresh(){
- const t=this.active;if(!t)return
+ const t=this.active,at=this.place;if(!at)return
  try{
- t.profile.databases=await get('databases',{connection:t.profile.id})
- await t.profile.load(t.database)
- if(t.browser)await t.preview(t.offset)
+ at.profile.databases=await get('databases',{connection:at.profile.id})
+ await at.profile.load(at.database)
+ if(t?.browser)await t.preview(t.offset)
  }catch(e){this.toast(message(e))}
  }
 }

@@ -35,7 +35,7 @@ bun run start
 
 `bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
-On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the connection list instead.
+On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
 
 ## Workspace
 
@@ -49,7 +49,7 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to 
 
 Right-click an explorer row or use its **…** menu. The command palette also offers actions for the active tab.
 
-- **Close database** closes tabs for that database and clears its cached object list. The database stays in the explorer so you can reopen it. **Close connection** disconnects the whole profile and keeps its saved settings. **Edit connection** opens those settings.
+- **Close database** closes tabs for that database and clears its cached object list. The database stays in the explorer so you can reopen it. **Disconnect** (also the plug button on a connected host) closes the whole profile and keeps its saved settings. A green dot marks connected hosts. **Edit connection** opens those settings.
 - **Edit database** sets a local display name. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
 - **Create table** supports column types, required fields and primary keys. **Edit table** can rename a table, add a column or rename a column. Review the generated SQL before applying it. Renames leave existing query text unchanged.
 - MongoDB supports creating and renaming collections. The rename command requires permission on the admin database and will not replace an existing collection.

@@ -1,11 +1,11 @@
 import {useEffect,useRef,useState} from 'react'
 import {observer} from 'mobx-react-lite'
-import {app,type Run,type Tab} from './model'
+import {app,type Place,type Run,type Tab} from './model'
 import {Dialog} from '../Dialog'
 import {Icon} from '../Icon'
 import {message} from '../api'
 import {profileActions,tableActions,invoke,type Action} from '../connections/Explorer'
-import {editConnection} from '../connections/ConnectionForm'
+import {connect,editConnection} from '../connections/ConnectionForm'
 import {Preferences,Shortcuts} from './Preferences'
 import {Compare} from '../results/Review'
 import {Diagram} from './Diagram'
@@ -30,22 +30,23 @@ export const History=observer(function History(){
  <button className="button" disabled={app.profiles.get(e.profile.id)!==e.profile||!e.profile.connected||!e.profile.databases.includes(e.database)} onClick={()=>open(e)}>Open in new tab</button></div></section>)}</div><div className="bar">Last 100 runs · This session only</div></Dialog>
 })
 
-export const Palette=observer(function Palette({t}:{t:Tab}){
+export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const [query,search]=useState(''),[index,set]=useState(0)
  const list=useRef<HTMLDivElement>(null)
- const {profile:p,database:db,object:item}=t
+ const p=at?.profile,db=at?.database??'',item=t?.object
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
- ...(p.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p,db,x),'table']),
- ['Connections',()=>app.welcome=true,'database'],['New connection',()=>editConnection(),'plus'],
- ...tableActions(p,db),...profileActions(p),...(item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
- ['New query',()=>app.query(),'plus'],['Query history',()=>app.modal=<History/>,'history'],['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
- ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns'],['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
+ ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
+ ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.name,()=>connect(x),'plug'])),
+ ['New connection',()=>editConnection(),'plus'],
+ ...(p?[...tableActions(p,db),...profileActions(p)]:[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
+ ...(p?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
+ ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
  useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])
  function pick(i:number){if(choices[i]){app.close();void invoke(choices[i][1])}}
  return <Dialog title="Command palette" kind="palette"><div className="bar"><Icon name="search"/><input autoFocus placeholder="Search tables, queries, or actions…" value={query} onChange={e=>{search(e.target.value);set(0)}} onKeyDown={e=>{
  if(e.key==='Enter')pick(index)
  if(choices.length&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();set((index+choices.length+(e.key==='ArrowDown'?1:-1))%choices.length)}
- }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p.name}</span></div></Dialog>
+ }}/></div><div className="paletteList" ref={list}>{choices.map(([label,,glyph],i)=><button key={i} className={'tree-row'+(index===i?' current':'')} onClick={()=>pick(i)}><Icon name={glyph??'table'}/>{label}</button>)}{!choices.length&&<p className="no-match">Nothing found for “{query}”.</p>}</div><div className="bar">↑ ↓ Navigate　　 ↵ Open <span>{p?.name}</span></div></Dialog>
 })

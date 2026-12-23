@@ -848,8 +848,7 @@ small {
   display: block;
 }
 .bar,
-#home,
-.profile {
+#home {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -899,6 +898,8 @@ kbd {
   padding-left: clamp(81px, 7vw, 110px);
 }
 #home {
+  padding: 0 8px;
+  letter-spacing: normal;
   font-size: 16px;
   font-weight: 700;
   gap: 7px;
@@ -920,11 +921,6 @@ kbd {
 }
 .explorer-head {
   padding: 12px 12px 4px 18px;
-}
-#manager {
-  font: inherit;
-  letter-spacing: inherit;
-  padding: 0;
 }
 #profiles {
   max-height: 32%;
@@ -1136,24 +1132,6 @@ h2 {
   font-size: 24px;
   letter-spacing: -0.6px;
   margin: 0 0 7px;
-}
-#findProfile {
-  flex: 1;
-}
-#choices .bar {
-  border-bottom: 1px solid var(--line);
-  margin: 0;
-}
-.profile {
-  flex: 1;
-  text-align: left;
-  padding: 14px 12px;
-  font-size: 14px;
-  font-weight: 550;
-}
-.profile small {
-  margin-top: 4px;
-  font-weight: 400;
 }
 dialog,
 #connection-dialog {
@@ -1951,20 +1929,6 @@ summary {
   width: 32px;
   height: 32px;
 }
-.no-connections {
-  text-align: center;
-}
-#welcome .no-connections img {
-  margin: 0 0 16px;
-}
-.no-connections p {
-  margin: 0 0 22px;
-  font-size: 14px;
-  color: var(--muted);
-}
-#welcome .welcome-actions > button {
-  margin: 0 0 0 auto;
-}
 #guide {
   flex: none;
   padding: 10px 12px 12px;
@@ -2015,4 +1979,83 @@ summary {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+#no-tabs {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+}
+#no-tabs > div {
+  max-width: 420px;
+  padding: 24px;
+  text-align: center;
+  animation: enter 0.2s ease-out;
+}
+#no-tabs h2 {
+  margin: 16px 0 8px;
+}
+#no-tabs p {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+#no-tabs strong {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#no-tabs .bar {
+  justify-content: center;
+  gap: 10px;
+}
+#no-tabs .bar .button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  margin: 0;
+  padding: 0 16px;
+}
+.no-rows {
+  position: sticky;
+  left: 0;
+  min-height: 0;
+  padding: 56px 18px;
+}
+.no-rows strong {
+  font-size: 15px;
+}
+.no-rows .button {
+  height: 34px;
+  margin-top: 8px;
+  padding: 0 14px;
+}
+.no-match {
+  margin: 0;
+  padding: 22px 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.tree-note button {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  color: var(--text);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The disconnect button only takes space while its row is hovered or focused. */
+.tree .tree-profile > .icon-button:has(+ .icon-button) {
+  padding: 0;
+  width: 0;
+  overflow: hidden;
+}
+.tree .tree-profile:hover > .icon-button:has(+ .icon-button),
+.tree .tree-profile:focus-within > .icon-button:has(+ .icon-button) {
+  width: 25px;
+  padding: 0 4px;
 }
