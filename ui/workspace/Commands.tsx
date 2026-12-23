@@ -37,8 +37,8 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
- ...(p?[]:[...app.profiles.values()].map((x):Action=>['Connect to '+x.name,()=>connect(x),'plug'])),
- ['Connections',()=>app.welcome=true,'database'],['New connection',()=>editConnection(),'plus'],
+ ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.name,()=>connect(x),'plug'])),
+ ['New connection',()=>editConnection(),'plus'],
  ...(p?[...tableActions(p,db),...profileActions(p)]:[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
  ...(p?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
  ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]

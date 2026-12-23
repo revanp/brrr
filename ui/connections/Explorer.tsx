@@ -4,9 +4,7 @@ import type {Entity} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
 import {message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
-import {engines} from '../engines'
 import {connect,editConnection} from './ConnectionForm'
-import {FirstRun} from './FirstRun'
 import {TableDialog,titleFor,type Task} from '../tables/TableDialog'
 import {Preferences} from '../workspace/Preferences'
 import {GettingStarted} from '../workspace/GettingStarted'
@@ -100,7 +98,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
 export const Explorer=observer(function Explorer(){
  const profiles=[...app.profiles.values()]
  return <aside className="sidebar">
- <div className="explorer-head"><button id="manager" onClick={()=>app.welcome=true}>EXPLORER</button><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={app.refresh}/></span></div>
+ <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={app.refresh}/></span></div>
  <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
  <nav id="tree" className="tree">{profiles.map(p=><div key={p.id}>
  <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)}>
@@ -114,16 +112,4 @@ export const Explorer=observer(function Explorer(){
  </div>)}</nav>
  <GettingStarted/>
  <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>⌘ ,</small></button></aside>
-})
-export const Welcome=observer(function Welcome(){
- const [term,search]=useState(''),[selected,select]=useState<Connection>()
- const list=[...app.profiles.values()].filter(p=>p.name.toLowerCase().includes(term.toLowerCase()))
- const current=selected&&list.includes(selected)?selected:list[0]
- if(app.loaded===undefined)return <section id="welcome"/>
- if(app.firstRun)return <FirstRun/>
- if(app.loaded&&!app.profiles.size)return <section id="welcome"><div className="no-connections"><img src="brrr.png" width="84" alt=""/><h2>No connections yet</h2><p>Whenever you’re ready, add a database and we’ll take it from there.</p><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div></section>
- return <section id="welcome"><div><div className="bar"><img src="brrr.png" width="68" alt=""/><div><h2>Welcome back</h2>Pick up where you left off, or add another database.</div></div>
- <div className="bar"><input id="findProfile" placeholder="Search connections" value={term} onChange={e=>search(e.target.value)} onKeyDown={e=>{if(current&&e.key==='Enter')void connect(current)}}/><button className="button primary" id="welcomeNew" onClick={()=>editConnection()}>＋ New connection</button></div>
- <div id="choices">{list.map(p=><MenuRow style="bar" key={p.id} label={p.name} actions={profileActions(p).filter(([label])=>label!=='Connect')}><button className={'profile'+(current===p?' current':'')} onClick={()=>select(p)} onDoubleClick={()=>connect(p)}><Icon name={p.driver} className={'driver-icon '+p.driver}/><div>{p.name}<small>{engines[p.driver].name}</small></div></button></MenuRow>)}{!list.length&&<p className="no-match">{term?<>No connections match “{term}”.</>:'We couldn’t read your saved connections. Restart Brrr to try again.'}</p>}</div>
- <div className="bar welcome-actions"><button className="button primary" id="enter" disabled={!current||!!app.connecting} onClick={()=>connect(current)}>Connect ↵</button></div></div></section>
 })

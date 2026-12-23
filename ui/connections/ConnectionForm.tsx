@@ -65,7 +65,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  const {persistent}=await api.save({...profile,uri,settings})
  if(p)app.remove(tabs)
  const next=new Connection(profile)
- app.profiles.set(profile.id,next);app.close()
+ app.profiles.set(profile.id,next);app.firstRun=false;app.close()
  if(!persistent)app.toast('Keyring unavailable. Re-enter details after restart.')
  await connect(next)
  }catch(e){say({tone:'err',text:explain(message(e)),detail:message(e)})}finally{setBusy(false)}
