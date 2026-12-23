@@ -9,7 +9,7 @@ export const GettingStarted=observer(function GettingStarted(){
  const steps=[
  {done:guide.connect,title:'Connect your database',hint:'Add one with + at the top.'},
  {done:guide.table,title:'Open a table',hint:'Pick a database in the explorer, then a table.'},
- {done:guide.query,title:'Run a query',hint:'Write it in the editor, then press '+(mac?'⌘':'Ctrl')+' ↵.'},
+ {done:guide.query,title:'Run a query',hint:'Click New query, write it, then press '+(mac?'⌘':'Ctrl')+' ↵.'},
  ]
  const next=steps.findIndex(s=>!s.done)
  return <section id="guide" aria-label="Getting started"><div className="bar"><strong>Getting started</strong><Tool name="x" title="Dismiss getting started" onClick={()=>app.saveGuide({...guide,closed:true})}/></div>

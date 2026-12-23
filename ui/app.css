@@ -1971,3 +1971,6 @@ dialog .dialog-actions .button{height:34px;padding:0 14px;font-size:12.5px;font-
 .tree-folder[data-drop='true'],.tree[data-drop='true']{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 0 0 0 1px var(--accent)}
 .sidebar>.drag-ghost{position:fixed;min-width:0;z-index:10;display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:13px;box-shadow:0 8px 28px #0002;pointer-events:none}
 body:has(.drag-ghost),body:has(.drag-ghost) *{cursor:grabbing!important;user-select:none}
+#newQuery{display:flex;align-items:center;gap:7px;height:30px;margin-left:6px!important;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)!important;font-size:12px;white-space:nowrap}
+#newQuery:hover:not(:disabled){background:var(--hover)}
+#newQuery:disabled{opacity:.5}

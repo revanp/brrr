@@ -88,7 +88,8 @@ function Row({label,onClick,glyph='database',iconClass,open,selected,meta,live}:
  return <button className={'tree-row'+(selected?' current':'')} title={label} onClick={onClick}>{open!==undefined&&<span className={'tree-caret'+(open?' open':'')}><Icon name="chevron"/></span>}<Icon name={glyph} className={iconClass}/><span className="tree-name">{label}</span>{live&&<><i className="online-dot" aria-hidden="true"/><span className="sr-only">connected</span></>}{meta&&<span className="tree-meta">{meta}</span>}</button>
 }
 const Database=observer(function Database({p,db}:{p:Connection;db:string}){
- const active=app.active,selected=active?.profile===p&&active.database===db
+ const active=app.active,place=app.place,selected=place?.profile===p&&place.database===db
+ const browsing=active?.profile===p&&active.database===db&&!!active.object
  const [opened,set]=useState<string[]>([])
  const [open,setOpen]=useState(selected)
  const expanded=open||(selected&&!p.objects.has(db))
@@ -107,7 +108,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  // Groups start folded, but filtering reveals every match.
  const unfolded=(name:string)=>!!app.filter||opened.includes(name)
  const title=app.alias(p,db)
- return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
+ return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing} onClick={()=>{setOpen(!expanded);void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{tableActions(p,db)[0][0]}</button></>}</div>}
  {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/></MenuRow>
@@ -179,7 +180,7 @@ function FolderName({initial='',save,close}:{initial?:string;save:(name:string)=
 }
 const Profile=observer(function Profile({p}:{p:Connection}){
  return <div>
- <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)} onPointerDown={e=>grab(e,p)}>
+ <MenuRow style={'tree-profile driver-'+p.driver+(app.place?.profile===p?' current':'')} label={p.name} actions={profileActions(p)} onPointerDown={e=>grab(e,p)}>
  <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
  {p.connected&&<Tool name="unplug" title={'Disconnect '+p.name} onClick={()=>app.disconnect(p)}/>}
  </MenuRow>

@@ -145,7 +145,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
- <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.query('EXPLAIN '+text(),'Explain')}>Explain</button>
+ <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,'EXPLAIN '+text(),'Explain')}>Explain</button>
  <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{

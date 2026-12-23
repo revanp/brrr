@@ -144,19 +144,20 @@ class Workspace{
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
  get folders(){return [...new Set([...this.kept,...[...this.profiles.values()].flatMap(p=>p.folder??[])])].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
- get online(){
- if(this.active)return this.active.profile
+ // The connection to talk about when no database is chosen yet.
+ get host(){
  const last=this.last?.profile
  return last?.connected&&this.profiles.get(last.id)===last?last:[...this.profiles.values()].find(p=>p.connected)
  }
- // Where new queries go: the active tab, or a database that is still open once every tab is closed.
+ // Where new queries go: the database last chosen in the explorer or by switching tabs.
  get place():Place|undefined{
- if(this.active)return this.active
- const profile=this.online
- if(!profile)return
- const database=this.last?.profile===profile&&profile.objects.has(this.last.database)?this.last.database:[...profile.objects.keys()][0]
- return database===undefined?undefined:{profile,database}
+ const {last,host,active}=this
+ if(last&&host===last.profile&&host.databases.includes(last.database))return last
+ if(active)return active
+ const database=host&&[...host.objects.keys()][0]
+ return host&&database!==undefined?{profile:host,database}:undefined
  }
+ get online(){return this.place?.profile??this.host}
  get welcome(){return this.loaded===undefined||this.firstRun}
  skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
  startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
@@ -178,7 +179,7 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;this.last={profile:tab.profile,database:tab.database};tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }
@@ -191,17 +192,20 @@ class Workspace{
  if(open){this.select(open);return}
  this.add(p,db,item,'',item.name).designer=true
  }
- query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
+ query(text?:string,label?:string){
+ const at=this.place,t=this.active
+ if(at)return this.add(at.profile,at.database,t?.profile===at.profile&&t.database===at.database?t.object:undefined,text,label)
+ }
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
  if(this.active&&list.includes(this.active)){
- this.last={profile:this.active.profile,database:this.active.database}
- this.active=this.tabs.at(-1)
+ const next=this.tabs.at(-1)
+ this.active=next
+ if(next)this.last={profile:next.profile,database:next.database}
  }
  }
  async database(p:Connection,db:string){
- const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.designer)
- if(t)this.select(t);else this.add(p,db)
+ this.last={profile:p,database:db}
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }
  open(p:Connection,db:string,item:Entity){
@@ -234,7 +238,10 @@ class Workspace{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
  p.connected=p.opened=false;p.databases=[];p.objects.clear()
- }else p.objects.delete(db)
+ }else{
+ p.objects.delete(db)
+ if(this.last?.profile===p&&this.last.database===db)this.last={profile:p,database:''}
+ }
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }
