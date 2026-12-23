@@ -2,7 +2,7 @@ import {useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'rea
 import type {Config,Driver} from '../../shared/api'
 import {Dialog} from '../Dialog'
 import {Connection,app} from '../workspace/model'
-import {api,message,get} from '../api'
+import {api,ask,message,get} from '../api'
 import {engines} from '../engines'
 import {Icon,Tool} from '../Icon'
 import {engineOf,explain,suggestName} from './explain'
@@ -56,7 +56,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  data.delete('uri');data.delete('name')
  const settings={...Object.fromEntries(Array.from(data,([k,v])=>[k,String(v)])),ssh,tlsMode:tls?'verify':'default',timeout:Number(data.get('timeout')),pool:Number(data.get('pool'))}
  const tabs=app.tabs.filter(t=>t.profile===p)
- if(save&&tabs.length&&!confirm('Reconnect this profile and close all its tabs? Pending changes will be lost.'))return
+ if(save&&tabs.length&&!await ask('Reconnect this profile and close all its tabs? Pending changes will be lost.'))return
  setBusy(true);say({tone:'busy',text:'Knocking on the door…'})
  try{
  await get('test',{driver,uri,settings})
@@ -71,7 +71,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Co
  }catch(e){say({tone:'err',text:explain(message(e)),detail:message(e)})}finally{setBusy(false)}
  }
  async function remove(){
- if(!p||!api||!confirm('Remove '+p.name+' and close its tabs?'))return
+ if(!p||!api||!await ask('Remove '+p.name+' and close its tabs?'))return
  setBusy(true)
  try{await api.remove(p.id);app.remove(app.tabs.filter(t=>t.profile===p));app.profiles.delete(p.id);app.close()}catch(e){say({tone:'err',text:'We couldn’t remove this connection.',detail:message(e)})}finally{setBusy(false)}
  }
