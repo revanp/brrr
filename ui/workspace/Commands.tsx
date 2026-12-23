@@ -33,7 +33,7 @@ export const History=observer(function History(){
 export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const [query,search]=useState(''),[index,set]=useState(0)
  const list=useRef<HTMLDivElement>(null)
- const p=app.online,db=at?.database??'',item=t?.object
+ const p=app.online,db=at?.database??'',item=t&&at&&t.profile===at.profile&&t.database===at.database?t.object:undefined
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),

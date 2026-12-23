@@ -42,7 +42,7 @@ function keys(e:KeyboardEvent){
 }
 const App=observer(function App(){
  const [collapsed,set]=useState(false)
- const t=app.active,place=app.place,online=app.online
+ const t=app.active,place=app.place,online=t?.profile??app.online
  function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
  useEffect(()=>{
  const suppressMenu=(e:MouseEvent)=>{
@@ -57,6 +57,7 @@ const App=observer(function App(){
  return <div className={'shell'+(collapsed?' collapsed':'')+(mac?' mac':'')+(app.welcome?' welcome':'')+(t?.mongo?' mongo':t?.browser?' browse':'')}>
  {!app.welcome&&<header className="titlebar"><div className="brand"><div id="home"><img className="brand-mark" src="brrr.png" alt=""/>Brrr</div><Tool id="side" name="panels" title="Toggle sidebar" onClick={()=>set(!collapsed)}/></div>
  <div className="bar"><Tool id="prevTab" name="left" title="Previous tab" onClick={()=>step(-1)}/><Tool id="nextTab" name="chevron" title="Next tab" onClick={()=>step(1)}/>
+ <button id="newQuery" disabled={!place} title={place?'New query on '+place.profile.title+' / '+app.alias(place.profile,place.database):'Choose a database first'} onClick={()=>app.query()}><Icon name="code"/>New query</button>
  <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mac?'⌘':'Ctrl'} K</kbd></button>
  <Tool id="history" name="history" title="Query history" onClick={()=>app.modal=<History/>}/>
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>

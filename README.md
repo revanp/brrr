@@ -84,7 +84,7 @@ Alternatively, choose **Paste a connection string**. Brrr picks the engine from 
 | MySQL | `mysql://user:password@localhost:3306/mydb` |
 | MongoDB | `mongodb://localhost:27017` |
 
-Click **Test connection**, then **Save & connect**. Select a database in the sidebar. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
+Click **Test connection**, then **Save & connect**. Click a database in the explorer to see its tables, then **New query** in the title bar to write a query on it. The highlighted database is the one new queries use. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
 
 ### Connection options
 
