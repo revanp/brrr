@@ -120,12 +120,13 @@ export class Tab{
  }
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
-export interface Place {profile:Connection;database:string}
+export interface Place {profile:Connection;database:string;schema?:string}
 export interface Guide {connect:boolean;table:boolean;query:boolean;closed:boolean}
 let timer:number
 class Workspace{
  profiles=new Map<string,Connection>()
  tabs:Tab[]=[]
+ // Without an active tab, the Objects tab is showing.
  active?:Tab
  filter=''
  connecting=''
@@ -153,9 +154,13 @@ class Workspace{
  get place():Place|undefined{
  const {last,host,active}=this
  if(last&&host===last.profile&&host.databases.includes(last.database))return last
- if(active)return active
+ if(active)return this.placeOf(active)
  const database=host&&[...host.objects.keys()][0]
  return host&&database!==undefined?{profile:host,database}:undefined
+ }
+ placeOf(tab:Tab):Place{
+ const {profile,database,object}=tab,last=this.last
+ return {profile,database,schema:object?.schema||(last?.profile===profile&&last.database===database?last.schema:undefined)}
  }
  get online(){return this.place?.profile??this.host}
  get welcome(){return this.loaded===undefined||this.firstRun}
@@ -179,7 +184,7 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;this.last={profile:tab.profile,database:tab.database};tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;this.last=this.placeOf(tab);tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }
@@ -201,11 +206,15 @@ class Workspace{
  if(this.active&&list.includes(this.active)){
  const next=this.tabs.at(-1)
  this.active=next
- if(next)this.last={profile:next.profile,database:next.database}
+ if(next)this.last=this.placeOf(next)
  }
  }
- async database(p:Connection,db:string){
- this.last={profile:p,database:db}
+ // Shows what’s in a database or schema on the Objects tab.
+ browse(p:Connection,database:string,schema?:string){this.last={profile:p,database,schema};this.active=undefined}
+ async database(p:Connection,db:string,show:boolean){
+ // PostgreSQL keeps tables in schemas, so opening one of those shows the list instead.
+ if(show&&p.driver!=='postgres')this.browse(p,db)
+ else this.last={profile:p,database:db}
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }
  open(p:Connection,db:string,item:Entity){

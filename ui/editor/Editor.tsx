@@ -113,7 +113,7 @@ export function Code({driver,text}:{driver:Driver;text:string}){
 export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
- return <div className="tabs"><div id="tabs" role="tablist">{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
+ return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
  <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved?' •':''}</span></button>
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return;app.remove([t])}}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
