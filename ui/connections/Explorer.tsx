@@ -5,6 +5,7 @@ import {app,type Connection} from '../workspace/model'
 import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
+import {EditFolder,MoveToFolder} from './Folders'
 import {systemDatabases} from '../schema'
 import {CreateDatabase} from '../tables/CreateDatabase'
 import {CreateSchema} from '../tables/CreateSchema'
@@ -19,7 +20,7 @@ export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
  if(p.connected)actions.unshift(['Create database',()=>createDatabase(p),'plus'])
- actions.push(['Remove connection',()=>app.forget(p),'x'])
+ actions.push(['Move to folder',()=>{app.modal=<MoveToFolder p={p}/>},'folder'],['Remove connection',()=>app.forget(p),'x'])
  return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
@@ -123,12 +124,8 @@ function Refresh(){
  // Stop only at the end of a turn, so a fast refresh still shows one full spin.
  return <span className={spinning?'spinning':undefined} onAnimationIteration={()=>{if(!busy.current)set(false)}}><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={()=>void run()}/></span>
 }
-export const Explorer=observer(function Explorer(){
- const profiles=[...app.profiles.values()]
- return <aside className="sidebar">
- <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Refresh/></span></div>
- <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
- <nav id="tree" className="tree">{profiles.map(p=><div key={p.id}>
+const Profile=observer(function Profile({p}:{p:Connection}){
+ return <div>
  <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)}>
  <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
  {p.connected&&<Tool name="unplug" title={'Disconnect '+p.name} onClick={()=>app.disconnect(p)}/>}
@@ -137,7 +134,30 @@ export const Explorer=observer(function Explorer(){
  {!p.databases.length&&<div className="tree-note">{p.connected?'No databases found':'Not connected'}</div>}
  {p.databases.map(db=><Database key={db} p={p} db={db}/>)}
  </Collapse>
- </div>)}</nav>
+ </div>
+})
+const Folder=observer(function Folder({name,profiles}:{name:string;profiles:Connection[]}){
+ const key=JSON.stringify(['folderClosed',name])
+ const [open,set]=useState(()=>!localStorage.getItem(key))
+ // Filtering reveals every match, as it does for schemas.
+ const shown=open||!!app.filter
+ function toggle(){
+ if(open)localStorage.setItem(key,'1');else localStorage.removeItem(key)
+ set(!open)
+ }
+ return <div>
+ <MenuRow label={name} actions={[['New connection here',()=>editConnection(undefined,false,undefined,name)],['Edit folder',()=>{app.modal=<EditFolder folder={name}/>}],['Ungroup connections',()=>app.arrange(Object.fromEntries(profiles.map(p=>[p.id,null])))]]}>
+ <Row label={name} glyph="folder" open={shown} live={!shown&&profiles.some(p=>p.connected)} meta={String(profiles.length)} onClick={toggle}/>
+ </MenuRow>
+ <Collapse open={shown}>{profiles.map(p=><Profile key={p.id} p={p}/>)}</Collapse>
+ </div>
+})
+export const Explorer=observer(function Explorer(){
+ const profiles=[...app.profiles.values()]
+ return <aside className="sidebar">
+ <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool id="new-folder" title="New folder" name="folder" onClick={()=>app.modal=<EditFolder/>}/><Refresh/></span></div>
+ <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
+ <nav id="tree" className="tree">{app.folders.map(name=><Folder key={name} name={name} profiles={profiles.filter(p=>p.folder===name)}/>)}{profiles.filter(p=>!p.folder).map(p=><Profile key={p.id} p={p}/>)}</nav>
  <GettingStarted/>
  <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>{mac?'⌘':'Ctrl'} ,</small></button></aside>
 })

@@ -19,6 +19,9 @@ export class Connection {
  get id(){return this.profile.id}
  get driver(){return this.profile.driver}
  get name(){return this.profile.name}
+ get folder(){return this.profile.folder}
+ // Projects often reuse names like “staging”, so say which folder it’s in.
+ get title(){return this.folder?this.folder+' / '+this.name:this.name}
  async load(database:string){
  if(!database)return
  this.failed.delete(database)
@@ -138,6 +141,7 @@ class Workspace{
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
+ get folders(){return [...new Set([...this.profiles.values()].flatMap(p=>p.folder??[]))].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
  get online(){
  if(this.active)return this.active.profile
  const last=this.last?.profile
@@ -223,7 +227,7 @@ class Workspace{
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
- if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.name:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
+ if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.title:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
@@ -232,10 +236,17 @@ class Workspace{
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }
+ async arrange(folders:Record<string,string|null>){
+ await api?.arrange(folders)
+ for(const [id,folder] of Object.entries(folders)){
+ const p=this.profiles.get(id)
+ if(p)p.profile={...p.profile,folder:folder??undefined}
+ }
+ }
  async forget(p:Connection){
  const tabs=this.tabs.filter(t=>t.profile===p)
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
- if(!api||!await ask('Remove '+p.name+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
+ if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
  await api.remove(p.id)
  this.remove(tabs);this.profiles.delete(p.id)
  return true

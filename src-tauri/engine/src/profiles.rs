@@ -57,6 +57,14 @@ struct StoredProfile {
     version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     has_secret: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
+}
+
+fn clean_folder(folder: Option<String>) -> Option<String> {
+    folder
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
 }
 
 pub struct ProfileStore {
@@ -101,6 +109,7 @@ impl ProfileStore {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 driver: p.driver.clone(),
+                folder: p.folder.clone(),
             })
             .collect()
     }
@@ -111,6 +120,7 @@ impl ProfileStore {
             id: p.id.clone(),
             name: p.name.clone(),
             driver: p.driver.clone(),
+            folder: p.folder.clone(),
         })
     }
 
@@ -144,6 +154,7 @@ impl ProfileStore {
                 driver: input.driver,
                 version: 2,
                 has_secret: Some(persistent),
+                folder: clean_folder(input.folder),
             },
         );
 
@@ -160,6 +171,22 @@ impl ProfileStore {
 
         state.session_secrets.insert(input.id, config);
         Ok(SaveOutcome { persistent })
+    }
+
+    /// Moves each listed profile into a folder, or out of one when the value is `None`.
+    pub async fn arrange(&self, folders: BTreeMap<String, Option<String>>) -> Result<(), String> {
+        let mut state = self.inner.lock().await;
+        let mut profiles = state.profiles.clone();
+        for (id, folder) in folders {
+            if let Some(profile) = profiles.get_mut(&id) {
+                profile.folder = clean_folder(folder);
+            }
+        }
+        let payload = serde_json::to_string_pretty(&profiles.values().collect::<Vec<_>>())
+            .map_err(|e| e.to_string())?;
+        write_atomic(&self.path, payload.as_bytes()).await?;
+        state.profiles = profiles;
+        Ok(())
     }
 
     pub async fn remove(&self, id: &str) -> Result<(), String> {
@@ -218,6 +245,53 @@ async fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn folders_survive_a_reload() {
+        let dir = std::env::temp_dir().join(format!("brrr-folders-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("connections.json");
+        // Written by a version without folders.
+        std::fs::write(
+            &path,
+            r#"[{"id":"a","name":"staging","driver":"postgres","version":2,"has_secret":true},
+                {"id":"b","name":"production","driver":"mysql","version":2}]"#,
+        )
+        .unwrap();
+        let store = ProfileStore::load_sync(path.clone()).unwrap();
+        let moves = [
+            ("a", Some(" Project A ")),
+            ("b", Some("  ")),
+            ("gone", Some("x")),
+        ];
+        store
+            .arrange(
+                moves
+                    .map(|(id, name)| (id.to_string(), name.map(String::from)))
+                    .into(),
+            )
+            .await
+            .unwrap();
+
+        let reloaded = ProfileStore::load_sync(path.clone()).unwrap();
+        let folders: Vec<_> = reloaded
+            .list()
+            .await
+            .into_iter()
+            .map(|p| (p.id, p.folder))
+            .collect();
+        assert_eq!(
+            folders,
+            [("a".into(), Some("Project A".into())), ("b".into(), None)]
+        );
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("\"has_secret\": true"));
+
+        reloaded.arrange([("a".into(), None)].into()).await.unwrap();
+        assert_eq!(reloaded.get_profile("a").await.unwrap().folder, None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn test_redact_secrets() {

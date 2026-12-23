@@ -158,6 +158,8 @@ pub struct Profile {
     pub id: String,
     pub name: String,
     pub driver: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -173,6 +175,8 @@ pub struct ProfileSaveInput {
     pub id: String,
     pub name: String,
     pub driver: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     #[serde(default)]
     pub uri: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

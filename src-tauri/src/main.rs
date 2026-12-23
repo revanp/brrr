@@ -6,6 +6,7 @@ use brrr_engine::{
     redact_secrets, Config, Profile, ProfileSaveInput, ProfileStore, Reply, Request, SaveOutcome,
     Server,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
@@ -32,6 +33,14 @@ async fn profiles_save(
     profile: ProfileSaveInput,
 ) -> Result<SaveOutcome, String> {
     state.profiles.save(profile).await
+}
+
+#[tauri::command]
+async fn profiles_arrange(
+    state: State<'_, AppState>,
+    folders: BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
+    state.profiles.arrange(folders).await
 }
 
 #[tauri::command]
@@ -150,6 +159,7 @@ fn main() {
             profiles_list,
             profiles_config,
             profiles_save,
+            profiles_arrange,
             profiles_remove,
             db_request,
             pick_file,
