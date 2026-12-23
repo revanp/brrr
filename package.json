@@ -1,6 +1,6 @@
 {
   "name": "brrr-db",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A desktop workspace for MySQL, PostgreSQL and MongoDB",
   "author": "Brrr",
   "private": true,
