@@ -10,6 +10,7 @@ export class Connection {
  opened=false
  databases:string[]=[]
  objects=observable.map<string,Entity[]>([],{deep:false})
+ failed=observable.map<string,string>()
  constructor(public profile:Profile){
  makeAutoObservable(this)
  }
@@ -18,8 +19,11 @@ export class Connection {
  get name(){return this.profile.name}
  async load(database:string){
  if(!database)return
+ this.failed.delete(database)
+ try{
  const items=await get('objects',{connection:this.id,database})
  if(this.connected)this.objects.set(database,items)
+ }catch(e){this.failed.set(database,message(e));throw e}
  }
  async columns(database:string,item:Entity):Promise<Result>{
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
