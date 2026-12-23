@@ -115,7 +115,10 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             Ok(json!(names))
         }
         "objects" => {
-            let sql = "SELECT table_name, table_schema, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name";
+            // information_schema leaves out materialized views.
+            let sql = "SELECT table_name::text, table_schema::text, table_type::text FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ UNION ALL SELECT c.relname::text, n.nspname::text, 'MATERIALIZED VIEW' FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE c.relkind='m' AND (pg_has_role(c.relowner,'USAGE') OR has_table_privilege(c.oid,'SELECT')) ORDER BY 2, 1";
             let rows = client.query(sql, &[]).await.map_err(|e| pg_message(&e))?;
             let objects: Vec<Entity> = rows
                 .iter()

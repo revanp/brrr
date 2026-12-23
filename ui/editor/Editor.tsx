@@ -37,6 +37,16 @@ const theme = EditorView.theme(
   },
   { dark: true },
 );
+const highlighting = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.keyword, color: 'var(--keyword)' },
+    { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
+    { tag: tags.number, color: 'var(--literal)' },
+    { tag: tags.string, color: 'var(--literal)' },
+    { tag: tags.propertyName, color: 'var(--keyword)' },
+    { tag: tags.operator, color: 'var(--text)' },
+  ]),
+);
 function extensions(driver:Driver) {
   return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : PostgreSQL });
 }
@@ -51,16 +61,7 @@ function editorState(tab:Tab,execute:()=>void) {
       drawSelection(),
       highlightActiveLine(),
       highlightActiveLineGutter(),
-      syntaxHighlighting(
-        HighlightStyle.define([
-          { tag: tags.keyword, color: 'var(--keyword)' },
-          { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
-          { tag: tags.number, color: 'var(--literal)' },
-          { tag: tags.string, color: 'var(--literal)' },
-          { tag: tags.propertyName, color: 'var(--keyword)' },
-          { tag: tags.operator, color: 'var(--text)' },
-        ]),
-      ),
+      highlighting,
       keymap.of([
         {
           key: 'Mod-Enter',
@@ -101,12 +102,20 @@ export function documentCommand(tab:Tab,doc?:Record<string,unknown>){
  t.operation='command'
 }
 
-const Tabs=observer(function Tabs(){
+export function Code({driver,text}:{driver:Driver;text:string}){
+ const host=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{
+ const view=new EditorView({parent:host.current!,doc:text,extensions:[extensions(driver),theme,highlighting,lineNumbers(),EditorView.lineWrapping,EditorState.readOnly.of(true)]})
+ return ()=>view.destroy()
+ },[driver,text])
+ return <div className="code-view" ref={host}/>
+}
+export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist">{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':'file'}/><span>{t.label}{t.draft?' •':''}</span></button>
- <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.draft&&!await ask('Discard pending changes?'))return;app.remove([t])}}/>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved?' •':''}</span></button>
+ <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return;app.remove([t])}}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })
 export const Editor=observer(function Editor({t}:{t:Tab}){

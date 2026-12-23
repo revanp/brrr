@@ -35,7 +35,10 @@
       "../build/icons/256x256.png",
       "../build/icons/512x512.png",
       "../build/icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "signingIdentity": "-"
+    }
   },
   "plugins": {
     "updater": {

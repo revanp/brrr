@@ -24,11 +24,11 @@ export function Diagram({t}:{t:Tab}){
  })
  resize.observe(el);return ()=>resize.disconnect()
  },[data])
- return <Dialog title={'Schema diagram　 /　'+t.database} kind="diagram"><div className="bar"><span>{schema||t.database}</span><button className="button" onClick={()=>set(Math.max(.4,zoom-.1))}>−</button><button className="button" onClick={()=>set(Math.min(2,zoom+.1))}>+</button><button className="button" onClick={()=>set(1)}>Auto layout</button></div>
+ return <Dialog title="Schema diagram" kind="full"><div className="dialog-form"><div className="dialog-bar"><span>{[...new Set([t.database,schema])].filter(Boolean).join(' / ')}</span><button className="button" onClick={()=>set(Math.max(.4,zoom-.1))}>−</button><button className="button" onClick={()=>set(Math.min(2,zoom+.1))}>+</button><button className="button" onClick={()=>set(1)}>Auto layout</button></div>
  <div className="viewport"><div className="canvas" ref={canvas} style={{zoom}}>
  {error||(!data?'Loading…':!data.length?'Select a schema with tables first.':null)}
  {data?.map(([name,fields])=><div key={name} data-table={name} className="card"><button onClick={()=>{const o=(dbObjects??[]).find(x=>x.name===name&&x.schema===schema);if(o){app.close();app.open(t.profile,t.database,o)}}}>⊞　{name}</button>
  {fields.map(([field,type,ref],i)=><div key={i} className="bar">{ref?'↗　':'#　'}{field}<small>{type}</small></div>)}</div>)}
  {lines.map(({title,style},i)=><div key={i} className="relation" title={title} style={style}/>)}
- </div></div></Dialog>
+ </div></div></div></Dialog>
 }

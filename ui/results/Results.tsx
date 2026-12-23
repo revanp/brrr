@@ -32,7 +32,7 @@ export const Results=observer(function Results({t}:{t:Tab}){
  }
  const needle=t.filter.toLowerCase()
  const unmatched=!structure&&count>0&&!!needle&&!data!.rows.some(row=>row.some(v=>display(v).toLowerCase().includes(needle)))
- const kind=mongo?'collection':t.object?.kind.toLowerCase()==='view'?'view':'table'
+ const kind=mongo?'collection':/view$/i.test(t.object?.kind??'')?'view':'table'
  const empty=structure||t.loading||t.error||!data||!data.columns.length&&!docs?null
  :unmatched?<div className="state no-rows"><strong>No rows match your filter</strong>Only the {count} loaded rows are searched.<button className="button" id="clearFilter" onClick={()=>t.filter=''}>Clear filter</button></div>
  :count?null
