@@ -8,7 +8,7 @@ export const GettingStarted=observer(function GettingStarted(){
  if(!guide||guide.closed)return null
  const steps=[
  {done:guide.connect,title:'Connect your database',hint:'Add one with + at the top.'},
- {done:guide.table,title:'Open a table',hint:'Select one in the explorer above.'},
+ {done:guide.table,title:'Open a table',hint:'Pick a database in the explorer, then a table.'},
  {done:guide.query,title:'Run a query',hint:'Write it in the editor, then press '+(mac?'⌘':'Ctrl')+' ↵.'},
  ]
  const next=steps.findIndex(s=>!s.done)
