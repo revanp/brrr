@@ -25,7 +25,7 @@ export interface Operations {
 }
 export type Op=keyof Operations
 export type Request<K extends Op=Op>={action:K}&Operations[K]['params']
-export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:string;defaultDB?:string;needsURI?:boolean}
+export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:string;needsURI?:boolean}
 export interface UpdateInfo{version:string;currentVersion:string;body?:string|null;date?:string|null}
 export interface UpdateProgress{downloaded:number;total?:number|null;stage:'downloading'|'installing'|'restarting'}
 export interface Bridge{

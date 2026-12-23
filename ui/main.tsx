@@ -41,7 +41,7 @@ function keys(e:KeyboardEvent){
 }
 const App=observer(function App(){
  const [collapsed,set]=useState(false)
- const t=app.active,place=app.place
+ const t=app.active,place=app.place,online=app.online
  function step(delta:number){if(t)app.select(app.tabs[(app.tabs.indexOf(t)+delta+app.tabs.length)%app.tabs.length])}
  useEffect(()=>{
  const suppressMenu=(e:MouseEvent)=>{
@@ -62,7 +62,7 @@ const App=observer(function App(){
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
  <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
  <div className="workspace"><Explorer/>{t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&<NoTabs at={place} search={palette}/>}</div>
- <footer className="statusbar"><span>{place&&<i className="online-dot"/>}<span id="connection-name">{place?.profile.name}</span><span className="connection-badge">{place?'Connected':'No connection'}</span>{place&&engines[place.profile.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
+ <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.name}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
  {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)

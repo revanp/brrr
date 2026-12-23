@@ -33,14 +33,14 @@ export const History=observer(function History(){
 export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const [query,search]=useState(''),[index,set]=useState(0)
  const list=useRef<HTMLDivElement>(null)
- const p=at?.profile,db=at?.database??'',item=t?.object
+ const p=app.online,db=at?.database??'',item=t?.object
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
  ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.name,()=>connect(x),'plug'])),
  ['New connection',()=>editConnection(),'plus'],
- ...(p?[...tableActions(p,db),...profileActions(p)]:[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
- ...(p?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
+ ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
+ ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
  ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
  useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])

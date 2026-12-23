@@ -126,13 +126,18 @@ class Workspace{
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
  }
- // Where new queries go: the active tab, or whatever is still connected once every tab is closed.
+ get online(){
+ if(this.active)return this.active.profile
+ const last=this.last?.profile
+ return last?.connected&&this.profiles.get(last.id)===last?last:[...this.profiles.values()].find(p=>p.connected)
+ }
+ // Where new queries go: the active tab, or a database that is still open once every tab is closed.
  get place():Place|undefined{
  if(this.active)return this.active
- const last=this.last
- if(last?.profile.connected&&this.profiles.get(last.profile.id)===last.profile)return last
- const profile=[...this.profiles.values()].find(p=>p.connected&&p.databases.length)
- return profile&&{profile,database:profile.databases[0]}
+ const profile=this.online
+ if(!profile)return
+ const database=this.last?.profile===profile&&profile.objects.has(this.last.database)?this.last.database:[...profile.objects.keys()][0]
+ return database===undefined?undefined:{profile,database}
  }
  get welcome(){return this.loaded===undefined||this.firstRun}
  skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
@@ -182,15 +187,14 @@ class Workspace{
  if(this.connecting)return
  this.connecting=p.id
  try{
- let db
  if(!p.connected){
  const reply=await request('connect',{connection:p.id})
  if(reply.needsURI){missing();return}
- db=reply.defaultDB;p.objects.clear()
+ p.objects.clear()
  }
  p.connected=true;p.opened=true
+ this.last={profile:p,database:''}
  p.databases=await get('databases',{connection:p.id})
- await this.database(p,db&&p.databases.includes(db)?db:p.databases[0]??'')
  this.guideStep('connect')
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
@@ -202,16 +206,16 @@ class Workspace{
  try{
  if(db===undefined){
  await get('disconnect',{connection:p.id})
- p.connected=p.opened=false;p.objects.clear()
+ p.connected=p.opened=false;p.databases=[];p.objects.clear()
  }else p.objects.delete(db)
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }
  async refresh(){
- const t=this.active,at=this.place;if(!at)return
+ const t=this.active,p=this.online,at=this.place;if(!p)return
  try{
- at.profile.databases=await get('databases',{connection:at.profile.id})
- await at.profile.load(at.database)
+ p.databases=await get('databases',{connection:p.id})
+ if(at)await p.load(at.database)
  if(t?.browser)await t.preview(t.offset)
  }catch(e){this.toast(message(e))}
  }

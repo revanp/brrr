@@ -71,18 +71,10 @@ async fn db_request(state: State<'_, AppState>, mut req: Request) -> Result<Repl
         }
     }
 
-    let is_connect = req.action == "connect";
-    let should_redact = is_connect || req.action == "test";
-    let default_db = req.settings.db.clone();
+    let should_redact = matches!(req.action.as_str(), "connect" | "test");
 
     match state.server.handle(req).await {
-        Ok(data) => {
-            let mut reply = Reply::ok(data);
-            if is_connect {
-                reply.default_db = Some(default_db);
-            }
-            Ok(reply)
-        }
+        Ok(data) => Ok(Reply::ok(data)),
         Err(err) => {
             let message = if should_redact {
                 redact_secrets(&err, &raw_uri, raw_settings_map.as_ref())

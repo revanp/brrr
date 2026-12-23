@@ -73,12 +73,12 @@ function Row({label,onClick,glyph='database',iconClass,open,selected,meta,live}:
 }
 const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const active=app.active,selected=active?.profile===p&&active.database===db
- const [collapsed,set]=useState<string[]>([])
+ const [opened,set]=useState<string[]>([])
  const [open,setOpen]=useState(selected)
  const expanded=open||(selected&&!p.objects.has(db))
  const loaded=p.objects.has(db)
  // Closing the database drops its objects, so fold the row instead of showing it as loading.
- useEffect(()=>loaded?()=>{if(p.connected)setOpen(false)}:undefined,[loaded,p])
+ useEffect(()=>loaded?()=>{setOpen(false);set([])}:undefined,[loaded])
  const failure=p.failed.get(db)
  const items=p.objects.get(db),groups=new Map<string,Entity[]>()
  for(const item of items??[]){
@@ -87,12 +87,14 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  if(!groups.has(name))groups.set(name,[])
  groups.get(name)!.push(item)
  }
+ // Groups start folded, but filtering reveals every match.
+ const unfolded=(name:string)=>!!app.filter||opened.includes(name)
  const title=app.alias(p,db)
  return <><MenuRow label={title} actions={tableActions(p,db)}><Row label={title} open={expanded} selected={selected&&!active?.object} onClick={()=>{const next=!expanded;setOpen(next);if(next)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{titleFor('create',{p,db,schema:''})}</button></>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><Row label={name} open={!collapsed.includes(name)} glyph="folder" onClick={()=>set(collapsed.includes(name)?collapsed.filter(x=>x!==name):[...collapsed,name])}/>
- <Collapse open={!collapsed.includes(name)}>{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {[...groups].map(([name,objects])=><div key={name}><Row label={name} open={unfolded(name)} glyph="folder" onClick={()=>set(opened.includes(name)?opened.filter(x=>x!==name):[...opened,name])}/>
+ <Collapse open={unfolded(name)}>{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={o.kind.toLowerCase()==='view'?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
 export const Explorer=observer(function Explorer(){

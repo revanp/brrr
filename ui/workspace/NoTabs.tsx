@@ -7,6 +7,7 @@ import {mac} from '../api'
 
 export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>void}){
  const connecting=app.profiles.get(app.connecting)
+ const online=app.online
  const previous=app.last&&app.profiles.get(app.last.profile.id)
  const target=previous??(app.profiles.size===1?[...app.profiles.values()][0]:undefined)
  const add=<button className={'button'+(target?'':' primary')} id="emptyNew" onClick={()=>editConnection()}><Icon name="plus"/>New connection</button>
@@ -18,6 +19,9 @@ export const NoTabs=observer(function NoTabs({at,search}:{at?:Place;search:()=>v
  text=<>Pick a {at.profile.driver==='mongo'?'collection':'table'} in the explorer, or start a fresh query on <strong>{app.alias(at.profile,at.database)||at.profile.name}</strong>.</>
  actions=<><button className="button primary" id="emptyQuery" onClick={()=>app.query()}><Icon name="plus"/>New query</button>
  <button className="button" id="emptySearch" onClick={search}><Icon name="search"/>Search <kbd>{mac?'⌘':'Ctrl'} K</kbd></button></>
+ }else if(online){
+ title=online.databases.length?'Pick a database':'No databases yet'
+ text=online.databases.length?<>You’re connected to <strong>{online.name}</strong>. Choose a database in the explorer to see what’s inside.</>:<>You’re connected to <strong>{online.name}</strong>, but there are no databases here that you can open.</>
  }else if(app.profiles.size){
  title=previous?'Nothing connected':'Ready when you are'
  text=previous?<>Reconnect to <strong>{previous.name}</strong>, or pick another connection in the explorer.</>:target?<>Connect to <strong>{target.name}</strong>, or add another database.</>:'Pick a connection in the explorer to open it, or add a new one.'
