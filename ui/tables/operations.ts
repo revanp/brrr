@@ -1,115 +1,103 @@
 import type {Edit,Entity} from '../../shared/api'
-import {get,message} from '../api'
-import {demoData,demoObjects} from '../demo'
+import {api,get,message} from '../api'
 import {schemaStatement,type Change} from '../schema'
-import {app,same,type Connection} from '../workspace/model'
+import {app,same,type Connection,type Tab} from '../workspace/model'
 
 export interface Target{p:Connection;db:string;item?:Entity;schema:string}
 export type Operation=Change|{kind:'alias';name:string}|{kind:'import';name:string;edits:Edit[]}
-export interface Plan{change:Operation;sql?:string;command?:string;confirm?:string;alias?:string}
-const constraints=new Map<string,{indexes:string[][];foreignKeys:string[][]}>()
-function definitions(name:string){
- if(!constraints.has(name))constraints.set(name,{indexes:[],foreignKeys:[]})
- return constraints.get(name)!
+export interface Plan{change:Operation;sql?:string;command?:string;alias?:string}
+// Servers refuse sessions on a missing database, so dropping or renaming the one a profile signs in to would break that profile.
+export async function checkSignIn({p,db}:Target,verb:'dropped'|'renamed'){
+ let home=p.driver==='postgres'?p.databases[0]:''
+ if(p.driver==='mysql'){
+ const config=await api?.config(p.id)
+ home=config?.uri?decodeURIComponent(new URL(config.uri).pathname.slice(1)):String(config?.settings?.db??'')
+ }
+ if(home===db)throw Error(p.name+' signs in through '+db+', so it can’t be '+verb+' from here. Edit the connection to use another database first.')
 }
-export async function metadata({p,db,item}:Target,key:'indexes'|'foreignKeys'){
- if(!item)return []
- if(p.demo)return definitions(item.name)[key]
- return (await get(key,{connection:p.id,database:db,schema:item.schema,object:item.name})).rows.map(r=>r.map(String))
-}
-function guard({p,db,item}:Target){
- const tabs=app.tabs.filter(t=>item&&t.profile===p&&t.database===db&&same(t.object,item))
- if(tabs.some(t=>t.loading||t.draft))throw Error('Finish pending edits and queries on this table first.')
+type Reach='table'|'schema'|'database'
+const reach=(kind:Operation['kind']):Reach=>kind==='dropDatabase'||kind==='renameDatabase'?'database':kind==='renameSchema'?'schema':'table'
+export function guard({p,db,item,schema}:Target,over:Reach='table',except?:Tab){
+ const tabs=app.tabs.filter(t=>t!==except&&t.profile===p&&t.database===db&&(over==='database'||(over==='schema'?(t.design??t.object)?.schema===schema:item&&same(t.object,item))))
+ // Designers of a renamed schema close, so their changes count as pending too.
+ if(tabs.some(t=>t.loading||t.draft||over==='schema'&&t.unsaved))throw Error('Finish pending edits and queries on this '+over+' first.')
  return tabs
 }
 export function plan(target:Target,change:Operation,alias?:string):Plan{
- guard(target)
  const {p,db,item,schema}=target
  const {kind,name}=change
+ guard(target,reach(kind))
+ if((kind==='createDatabase'||kind==='renameDatabase'&&name!==db)&&p.databases.includes(name))throw Error('A database with that name already exists.')
+ if((kind==='createSchema'||kind==='renameSchema'&&name!==schema)&&p.schemas.get(db)?.includes(name))throw Error('A schema with that name already exists.')
  if(kind==='alias'||kind==='import')return {change,alias}
- if(kind==='rename'&&name===item?.name||kind==='column'&&name===change.column)throw Error('Choose a different name.')
+ if(!name)throw Error('Enter a name first.')
+ if(name===(kind==='rename'?item?.name:kind==='renameSchema'?schema:kind==='renameDatabase'?db:undefined))throw Error('Choose a different name.')
  if(p.driver==='mongo'){
- if(!name||/[\0$]/.test(name))throw Error('Enter a valid collection name.')
- const command=item?{renameCollection:db+'.'+item.name,to:db+'.'+name,dropTarget:false}:{create:name}
+ if(kind==='dropDatabase')return {change,command:JSON.stringify({dropDatabase:1},null,2)}
+ if(kind==='drop')return {change,command:JSON.stringify({drop:name},null,2)}
+ if(kind==='createDatabase'&&(!name||/[\0/\\. "$*<>:|?]/.test(name)||new TextEncoder().encode(name).length>63))throw Error('Enter a valid database name, without spaces, dots or symbols like / and $.')
+ const collection=kind==='createDatabase'?change.collection:name
+ if(!collection||/[\0$]/.test(collection))throw Error('Enter a valid collection name.')
+ const command=item?{renameCollection:db+'.'+item.name,to:db+'.'+name,dropTarget:false}:{create:collection}
  return {change,command:JSON.stringify(command,null,2)}
  }
- if(p.demo&&(change.schema??schema)!=='public')throw Error('The demo uses the public schema.')
  const sql=schemaStatement(p.driver,db,{schema,original:item?.name,...change})
- const confirm=kind==='drop'?item?.name:kind==='dropColumn'?change.column:kind==='dropIndex'||kind==='dropForeign'?name:undefined
- return {change,sql,confirm,alias}
-}
-function simulate({item}:Target,{change:c,sql}:Plan){
- const name=c.name,old=item?.name??'',data=demoData[old]
- if(['rename','create','duplicate'].includes(c.kind)&&Object.hasOwn(demoData,name))throw Error('Table already exists.')
- function define(value:typeof data){
- Object.defineProperty(demoData,name,{value,enumerable:true,configurable:true,writable:true})
- demoObjects.push({name,schema:'public',kind:'BASE TABLE'})
- }
- switch(c.kind){
- case 'create':{
- const columns=c.columns.map(x=>x.name)
- if(new Set(columns).size!==columns.length)throw Error('Column names must be unique.')
- define({columns,types:c.columns.map(x=>x.type),rows:[]});break
- }
- case 'duplicate':define({...structuredClone(data),rows:c.data?structuredClone(data.rows):[]});break
- case 'rename':case 'drop':{
- const index=demoObjects.findIndex(o=>o.name===old)
- if(index<0)throw Error('Unknown table')
- demoObjects.splice(index,1);delete demoData[old]
- if(c.kind==='rename'){define(data);constraints.set(name,definitions(old))}
- constraints.delete(old);break
- }
- case 'add':{
- const field=c.columns[0]
- if(data.columns.includes(field.name))throw Error('Duplicate column')
- if(data.rows.length&&field.required)throw Error('Existing rows need a value.')
- data.columns.push(field.name);data.types?.push(field.type);data.rows.forEach(r=>r.push(null));break
- }
- case 'column':case 'dropColumn':{
- const i=data.columns.indexOf(c.column)
- if(i<0)throw Error('Unknown column')
- if(c.kind==='column'){if(data.columns.includes(name))throw Error('Duplicate column');data.columns[i]=name}
- else{data.columns.splice(i,1);data.types?.splice(i,1);data.rows.forEach(r=>r.splice(i,1))}
- break
- }
- case 'import':data.rows.push(...c.edits.map(e=>data.columns.map(k=>Object.hasOwn(e.values,k)?e.values[k]:null)));break
- case 'foreign':case 'dropForeign':case 'index':case 'dropIndex':{
- const list=definitions(old)[c.kind==='index'||c.kind==='dropIndex'?'indexes':'foreignKeys']
- const i=list.findIndex(r=>r[0]===name)
- if(c.kind.startsWith('drop')){if(i>=0)list.splice(i,1)}
- else{if(i>=0)throw Error('Name already exists');list.push([name,sql!,c.kind])}
- }
- }
+ return {change,sql,alias}
 }
 export async function apply(target:Target,review:Plan){
  const {p,db,item,schema}=target,{change,alias,sql,command}=review
- const related=guard(target),scope={connection:p.id,database:db,schema,object:item?.name}
- if(p.demo)simulate(target,review)
- else if(sql)await get('query',{...scope,query:sql})
+ const {kind}=change,server=['createDatabase','dropDatabase','renameDatabase'].includes(kind)
+ const related=guard(target,reach(kind)),scope={connection:p.id,database:db,schema,object:item?.name}
+ if(sql)await get('query',{...scope,database:server?'':db,query:sql})
  else if(command){
- const result=await get('command',{...scope,database:item?'admin':db,query:command})
+ const result=await get('command',{...scope,database:kind==='rename'?'admin':kind==='createDatabase'?change.name:db,query:command})
  const reply=JSON.parse(String(result.rows[0][0]))
  if(reply.writeConcernError)throw Error(reply.writeConcernError.errmsg)
  }else if(change.kind==='import')await get('apply',{...scope,edits:change.edits})
  // A failed refresh must never invite retrying an already committed operation.
  try{
+ if(server){
+ if(kind==='dropDatabase'){app.remove(related);p.databases=p.databases.filter(x=>x!==db);p.objects.delete(db);app.alias(p,db,'')}
+ if(kind==='renameDatabase'){
+ const label=app.alias(p,db),{name}=change
+ if(label!==db){app.alias(p,name,label);app.alias(p,db,'')}
+ p.schemas.set(name,p.schemas.get(db)??[])
+ if(p.objects.has(db))p.objects.set(name,p.objects.get(db)!)
+ p.databases=p.databases.map(x=>x===db?name:x)
+ related.forEach(t=>t.database=name)
+ if(app.last?.profile===p&&app.last.database===db)app.last.database=name
+ p.objects.delete(db)
+ }
+ p.databases=await get('databases',{connection:p.id})
+ app.toast(kind==='renameDatabase'?db+' is now '+change.name+'.':change.name+(kind==='dropDatabase'?' was dropped.':' is ready. Open it in the explorer.'))
+ return
+ }
  if(alias!==undefined){app.alias(p,db,alias);return}
  if(change.kind==='drop'){
- const affected=related.filter(t=>t.browser)
+ const affected=related.filter(t=>t.browser||t.designer)
  related.forEach(t=>{t.object=undefined;t.mode='results';t.structure=undefined})
  if(app.active&&affected.includes(app.active)){
  const next=app.tabs.findLast(t=>!affected.includes(t)&&t.profile===p&&t.database===db)
- if(next)app.select(next);else app.add(p,db)
+ if(next)app.select(next)
  }
  app.remove(affected)
  }
  await p.load(db)
+ if(kind==='createSchema'){app.filter='';app.toast(change.name+' is ready in '+app.alias(p,db)+'.');return}
+ if(kind==='renameSchema'){
+ app.remove(related.filter(t=>t.designer))
+ for(const t of related)if(t.object)t.object={...t.object,schema:change.name}
+ app.toast(schema+' is now '+change.name+'.');return
+ }
+ if(kind==='dropSchema'){app.toast(change.name+' was dropped.');return}
  if(change.kind==='drop')return
  const name=['create','duplicate','rename'].includes(change.kind)?change.name:item?.name
- const updated=p.objects.get(db)?.find(o=>o.name===name&&(p.driver!=='postgres'||o.schema===(change.kind==='create'?change.schema:schema)))
+ const updated=p.objects.get(db)?.find(o=>o.name===name&&(p.driver!=='postgres'||o.schema===schema))
  if(!updated)throw Error('Object missing from explorer')
  if(change.kind==='duplicate'||change.kind==='create'){app.filter='';app.open(p,db,updated);return}
+ if(kind==='truncate')app.toast(item!.name+' is empty now.')
  for(const t of related){
+ if(t.designer)continue
  t.object=updated;t.structure=undefined;t.mode='results'
  if(t.browser){t.label=updated.name;void t.preview(t.offset)}
  }

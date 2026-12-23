@@ -49,6 +49,8 @@ function createTauriBridge(internals:TauriInternals):Bridge{
 
 export const api:Bridge|undefined=tauri?createTauriBridge(tauri):undefined
 export const mac=api?.platform==='darwin'
+// In the desktop app, Tauri's dialog plugin makes window.confirm async. Without await, its Promise always counts as yes.
+export const ask=async(text:string)=>await confirm(text)
 export const message=(e:unknown)=>e instanceof Error?e.message:String(e)
 export async function request<K extends Op>(action:K,params:Operations[K]['params']){
  if(!api)throw Error('Open Brrr in the desktop app to connect to a database.')

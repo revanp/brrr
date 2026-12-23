@@ -19,8 +19,9 @@ export function CSV({names,onData}:{names:string[];onData:(data?:Parsed)=>void})
  set(parsed);onData(parsed)
  }catch(e){if(token===generation.current)fail(message(e))}
  }
- return <><small>UTF-8 CSV with header · 5,000 rows · 5 MiB · Append only</small><input type="file" accept=".csv,text/csv" onChange={e=>read(e.target.files?.[0])}/>
+ return <><label>CSV file<input type="file" accept=".csv,text/csv" onChange={e=>read(e.target.files?.[0])}/><small>The first row must hold the column names. Up to 5,000 rows and 5 MiB, in UTF-8.</small></label>
  {error&&<p className="danger">{error}</p>}
- {data&&<><h3>{data.rows.length} rows · Match columns</h3><label><input type="checkbox" name="nulls"/> Treat empty fields as NULL</label>
- {data.headers.map(h=><label key={h} className="bar">{h}<select name="mapping" defaultValue={names.includes(h)?h:''}><option value="">Skip</option><Options values={names}/></select></label>)}</>}</>
+ {data&&<><p><strong>{data.rows.length} rows found.</strong> Choose where each column goes.</p>
+ {data.headers.map(h=><label key={h} className="across"><span>{h}</span><select name="mapping" defaultValue={names.includes(h)?h:''}><option value="">Skip</option><Options values={names}/></select></label>)}
+ <label className="toggle"><input type="checkbox" name="nulls"/>Treat empty cells as NULL</label></>}</>
 }

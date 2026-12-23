@@ -2,77 +2,52 @@ import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
 import type {Profile,Result,Scope,Entity} from '../../shared/api'
-import {api,get,message,request} from '../api'
-import {demoData,demoObjects,revenueResults,sampleQuery} from '../demo'
+import {newDesign,type Design,type Section} from '../tables/design'
+import {api,ask,get,mac,message,request} from '../api'
 
 configure({enforceActions:'never'})
 export class Connection {
  connected=false
  opened=false
  databases:string[]=[]
+ schemas=observable.map<string,string[]>([],{deep:false})
  objects=observable.map<string,Entity[]>([],{deep:false})
+ failed=observable.map<string,string>()
  constructor(public profile:Profile){
  makeAutoObservable(this)
  }
  get id(){return this.profile.id}
  get driver(){return this.profile.driver}
  get name(){return this.profile.name}
- get demo(){return this.id==='demo'}
  async load(database:string){
  if(!database)return
- const items=this.demo?[...demoObjects]:await get('objects',{connection:this.id,database})
- if(this.connected)this.objects.set(database,items)
+ this.failed.delete(database)
+ try{
+ const [items,schemas]=await Promise.all([get('objects',{connection:this.id,database}),this.driver==='postgres'?this.listSchemas(database):[]])
+ if(this.connected){this.schemas.set(database,schemas);this.objects.set(database,items)}
+ }catch(e){this.failed.set(database,message(e));throw e}
+ }
+ // Objects only reveal schemas that hold a table, so empty ones are listed separately.
+ async listSchemas(database:string):Promise<string[]>{
+ const query="SELECT coalesce(json_agg(nspname ORDER BY nspname),'[]') FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname<>'information_schema' AND has_schema_privilege(oid,'USAGE')"
+ try{return JSON.parse(String((await get('query',{connection:this.id,database,query})).rows[0][0]))}catch{return []}
  }
  async columns(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- return {
- columns:['column_name','data_type','key','nullable','default','extra','collation','comment'],
- rows:d.columns.map((c,i)=>{
- const isPK=c==='id'||(i===0&&c.endsWith('_id'))
- const isFK=!isPK&&c.endsWith('_id')
- const type=d.types?.[i]??(c.endsWith('id')?'integer':c==='created_at'?'timestamp':'text')
- return [
- c,
- type,
- isPK?'PK':isFK?'FK':'',
- isPK||c==='created_at'?'NO':'YES',
- c==='created_at'?'now()':null,
- isPK&&type.startsWith('int')?'identity (by default)':'',
- null,
- isPK?'Primary key':isFK?'References '+c.slice(0,-3)+'s.id':null,
- ]
- })
- }
- }
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
  }
  async indexes(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- const pk=d.columns.includes('id')?'id':d.columns[0]
- return {
- columns:['index_name','definition','kind'],
- rows:[[item.name+'_pkey',`CREATE UNIQUE INDEX ${item.name}_pkey ON public.${item.name} USING btree (${pk})`,'constraint']]
- }
- }
  return get('indexes',{connection:this.id,database,schema:item.schema,object:item.name})
  }
  async foreignKeys(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- const rows=d.columns.filter((c,i)=>i>0&&c.endsWith('_id')).map(c=>[
- `${item.name}_${c}_fkey`,
- `FOREIGN KEY (${c}) REFERENCES public.${c.slice(0,-3)}s(id)`,
- 'foreign key'
- ])
- return {columns:['constraint_name','definition','kind'],rows}
- }
  return get('foreignKeys',{connection:this.id,database,schema:item.schema,object:item.name})
  }
 }
 
 export class Tab{
+ designer=false
+ design?:Design
+ section:Section='fields'
+ untouched=''
  readonly id=crypto.randomUUID()
  state?:EditorState
  result?:Result
@@ -97,6 +72,7 @@ export class Tab{
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
  makeAutoObservable(this,{state:false,result:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
  }
+ get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
@@ -118,8 +94,7 @@ export class Tab{
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
  this.offset=offset;this.index=0
- const item=this.object
- return this.execute(async()=>this.profile.demo?structuredClone(demoData[item.name]):get('preview',{...this.scope,offset}))
+ return this.execute(()=>get('preview',{...this.scope,offset}))
  }
  showStructure(){
  const item=this.object
@@ -142,6 +117,8 @@ export class Tab{
  }
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
+export interface Place {profile:Connection;database:string}
+export interface Guide {connect:boolean;table:boolean;query:boolean;closed:boolean}
 let timer:number
 class Workspace{
  profiles=new Map<string,Connection>()
@@ -152,23 +129,41 @@ class Workspace{
  notice=''
  history:Run[]=[]
  modal:ReactNode=null
- welcome=localStorage.getItem('launch')==='manager'
+ firstRun=false
+ last?:Place
+ loaded?:boolean
+ guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
  aliases=observable.map<string,string>()
- serial=1
+ serial=0
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
- const p=new Connection({id:'demo',name:'Studio Demo',driver:'postgres'})
- p.opened=p.connected=true;p.databases=['studio'];p.objects.set('studio',[...demoObjects])
- this.profiles.set(p.id,p)
- const first=new Tab(p,'studio','Customer revenue',sampleQuery,demoObjects[0])
- first.result=revenueResults;this.tabs.push(first);this.active=first
- for(const key of ['orders','subscriptions']){
- const tab=new Tab(p,'studio',key==='orders'?'Recent orders':'Subscriptions','SELECT * FROM '+key+';',demoObjects.find(o=>o.name===key))
- tab.result=structuredClone(demoData[key]);this.tabs.push(tab)
  }
+ get online(){
+ if(this.active)return this.active.profile
+ const last=this.last?.profile
+ return last?.connected&&this.profiles.get(last.id)===last?last:[...this.profiles.values()].find(p=>p.connected)
+ }
+ // Where new queries go: the active tab, or a database that is still open once every tab is closed.
+ get place():Place|undefined{
+ if(this.active)return this.active
+ const profile=this.online
+ if(!profile)return
+ const database=this.last?.profile===profile&&profile.objects.has(this.last.database)?this.last.database:[...profile.objects.keys()][0]
+ return database===undefined?undefined:{profile,database}
+ }
+ get welcome(){return this.loaded===undefined||this.firstRun}
+ skip(){this.startGuide();this.firstRun=false;localStorage.setItem('skipped','1')}
+ startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
+ saveGuide(guide:Guide){this.guide=guide;localStorage.setItem('guide',JSON.stringify(guide))}
+ guideStep(step:'connect'|'table'|'query'){
+ if(!this.guide||this.guide.closed||this.guide[step])return
+ const next={...this.guide,[step]:true}
+ next.closed=next.connect&&next.table&&next.query
+ this.saveGuide(next)
+ if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
  }
  async init(){
- try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile))}catch(e){this.toast(message(e))}
+ try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
  toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
  close(){this.modal=null}
@@ -177,23 +172,35 @@ class Workspace{
  if(value!==undefined){localStorage.setItem(key,value);this.aliases.set(key,value)}
  return (this.aliases.get(key)??localStorage.getItem(key))||db
  }
- select(tab:Tab){this.active=tab;this.welcome=false;tab.profile.opened=true}
+ select(tab:Tab){this.active=tab;tab.profile.opened=true}
  add(p:Connection,db:string,item?:Entity,text=p.driver==='mongo'?'{}':'',label='Query '+ ++this.serial,browser=false){
  const t=new Tab(p,db,label,text,item,browser);this.tabs.push(t);this.select(t);return t
  }
- query(text?:string,label?:string){const t=this.active;if(t)return this.add(t.profile,t.database,t.object,text,label)}
+ design(p:Connection,db:string,schema:string){
+ const t=this.add(p,db,undefined,'','New table')
+ t.designer=true;t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ }
+ edit(p:Connection,db:string,item:Entity){
+ const open=this.tabs.find(t=>t.designer&&t.profile===p&&t.database===db&&same(t.object,item))
+ if(open){this.select(open);return}
+ this.add(p,db,item,'',item.name).designer=true
+ }
+ query(text?:string,label?:string){const at=this.place;if(at)return this.add(at.profile,at.database,this.active?.object,text,label)}
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
- if(this.active&&list.includes(this.active))this.active=this.tabs.at(-1)
- if(!this.active)this.welcome=true
+ if(this.active&&list.includes(this.active)){
+ this.last={profile:this.active.profile,database:this.active.database}
+ this.active=this.tabs.at(-1)
+ }
  }
  async database(p:Connection,db:string){
- const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser)
+ const t=this.tabs.find(t=>t.profile===p&&t.database===db&&!t.browser&&!t.designer)
  if(t)this.select(t);else this.add(p,db)
  try{if(!p.objects.has(db))await p.load(db)}catch(e){this.toast(message(e))}
  }
  open(p:Connection,db:string,item:Entity){
  const t=this.tabs.find(t=>t.profile===p&&t.database===db&&t.browser&&same(t.object,item))
+ this.guideStep('table')
  if(t)this.select(t)
  else void this.add(p,db,item,p.driver==='mongo'?'{}':'',item.name,true).preview()
  }
@@ -201,36 +208,44 @@ class Workspace{
  if(this.connecting)return
  this.connecting=p.id
  try{
- let db
- if(!p.connected&&!p.demo){
+ if(!p.connected){
  const reply=await request('connect',{connection:p.id})
  if(reply.needsURI){missing();return}
- db=reply.defaultDB;p.objects.clear()
+ p.objects.clear()
  }
  p.connected=true;p.opened=true
- if(!p.demo)p.databases=await get('databases',{connection:p.id})
- await this.database(p,db&&p.databases.includes(db)?db:p.databases[0]??'')
+ this.last={profile:p,database:''}
+ p.databases=await get('databases',{connection:p.id})
+ this.guideStep('connect')
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
  }
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
- if(tabs.length&&!confirm('Close '+(db??p.name)+' and '+tabs.length+' tab(s)? Unsaved queries and edits will be lost.'))return
+ if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.name:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
- if(!p.demo)await get('disconnect',{connection:p.id})
- p.connected=p.opened=false;p.objects.clear()
+ await get('disconnect',{connection:p.id})
+ p.connected=p.opened=false;p.databases=[];p.objects.clear()
  }else p.objects.delete(db)
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }
+ async forget(p:Connection){
+ const tabs=this.tabs.filter(t=>t.profile===p)
+ if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
+ if(!api||!await ask('Remove '+p.name+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
+ await api.remove(p.id)
+ this.remove(tabs);this.profiles.delete(p.id)
+ return true
+ }
  async refresh(){
- const t=this.active;if(!t)return
+ const t=this.active,p=this.online,at=this.place;if(!p)return
  try{
- if(!t.profile.demo)t.profile.databases=await get('databases',{connection:t.profile.id})
- await t.profile.load(t.database)
- if(t.browser)await t.preview(t.offset)
+ p.databases=await get('databases',{connection:p.id})
+ if(at)await p.load(at.database)
+ if(t?.browser)await t.preview(t.offset)
  }catch(e){this.toast(message(e))}
  }
 }

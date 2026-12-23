@@ -1,83 +1,106 @@
-import {useState,useRef} from 'react'
+import {useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import type {Config,Driver} from '../../shared/api'
 import {Dialog} from '../Dialog'
 import {Connection,app} from '../workspace/model'
-import {api,message,get} from '../api'
-import {engines} from '../demo'
+import {api,ask,message,get} from '../api'
+import {engines} from '../engines'
 import {Icon,Tool} from '../Icon'
+import {engineOf,explain,suggestName} from './explain'
+import {Fold} from './Fold'
 
 const ports={postgres:'5432',mysql:'3306',mongo:'27017'}
+const users={postgres:'e.g. postgres',mysql:'e.g. root',mongo:'Leave blank if there’s no login'}
+type Feedback={tone:'ok'|'busy'|'err';text:string;detail?:string}
 export function connect(p:Connection){return app.connect(p,()=>void editConnection(p,true))}
-export async function editConnection(p?:Connection,missing=false){
+export async function editConnection(p?:Connection,missing=false,driver?:Driver){
  try{
- const config=p&&!p.demo&&!missing?await api?.config(p.id):null
- app.modal=<ConnectionForm profile={p} config={config??undefined}/>
+ const config=p&&!missing?await api?.config(p.id):null
+ app.modal=<ConnectionForm profile={p} config={config??undefined} initialDriver={driver}/>
  }catch(e){app.toast(message(e))}
 }
-function ConnectionForm({profile:p,config}:{profile?:Connection;config?:Config}){
+function ConnectionForm({profile:p,config,initialDriver='postgres'}:{profile?:Connection;config?:Config;initialDriver?:Driver}){
  const defaults=config?.settings??{}
- const [driver,choose]=useState<Driver>(p?.driver??'postgres'),[page,go]=useState('general')
+ const [driver,choose]=useState<Driver>(p?.driver??initialDriver)
  const [uri,setUri]=useState(!!config?.uri),[ssh,setSSH]=useState(!!defaults.ssh),[key,setKey]=useState(defaults.method==='key'),[tls,setTLS]=useState(defaults.tlsMode==='verify')
- const [busy,setBusy]=useState(false),[feedback,say]=useState(p&&!config&&!p.demo?'Re-enter connection details for this session.':'')
+ const [busy,setBusy]=useState(false),[feedback,say]=useState<Feedback|undefined>(p&&!config?{tone:'busy',text:'Please enter the details again. They couldn’t be read from your system keyring.'}:undefined)
  const form=useRef<HTMLFormElement>(null)
- function field(name:string,label:string,required=false,initial='',type='text'){
+ const [suggested,suggest]=useState(suggestName(engines[driver].name,'localhost',''))
+ useLayoutEffect(()=>{(form.current!.querySelector<HTMLInputElement>(uri?'[name=uri]':'[name=user]'))?.focus()},[uri])
+ function pick(d:Driver){
+ const port=form.current!.port
+ if(port.value===ports[driver])port.value=ports[d]
+ choose(d);refresh(d)
+ }
+ function refresh(d:Driver){
+ const el=form.current!
+ suggest(suggestName(engines[d].name,el.host.value.trim(),el.db.value.trim(),uri?el.uri.value.trim():''))
+ }
+ function edited(e:FormEvent){
+ const target=e.target as HTMLInputElement
+ const found=target.name==='uri'?engineOf(target.value):undefined
+ if(found&&found!==driver)pick(found);else refresh(driver)
+ if(!busy)say(undefined)
+ }
+ function field(name:string,label:string,{required=false,initial='',type='text',placeholder='',hint}:{required?:boolean;initial?:string;type?:string;placeholder?:string;hint?:ReactNode}={}){
  const path=['keyFile','ca','cert','certKey'].includes(name)
- const input=<input name={name} required={required} autoComplete={type==='password'?'new-password':'off'} type={type} min={type==='number'?1:undefined} max={type==='number'?name==='timeout'?30:name==='pool'?100:65535:undefined} defaultValue={String(defaults[name]??initial)}/>
- return <label>{label}{path?<span className="file-field">{input}<Tool name="folder" title={'Browse '+label} onClick={async()=>{const file=await api?.pickFile();if(file&&form.current)form.current[name].value=file}}/></span>:input}</label>
+ const input=<input name={name} placeholder={placeholder} required={required} autoComplete={type==='password'?'new-password':'off'} type={type} min={type==='number'?1:undefined} max={type==='number'?name==='timeout'?30:name==='pool'?100:65535:undefined} defaultValue={String(defaults[name]??initial)}/>
+ return <label>{label}{path?<span className="file-field">{input}<Tool name="folder" title={'Browse '+label} onClick={async()=>{const file=await api?.pickFile();if(file&&form.current)form.current[name].value=file}}/></span>:input}{hint&&<small>{hint}</small>}</label>
  }
  async function submit(save:boolean){
  const el=form.current!
  if(!el.reportValidity())return
  const data=new FormData(el)
- const name=String(data.get('name')).trim()
- if(!name)return say('Enter a connection name.')
- if(p?.demo){p.profile.name=name;app.close();return}
- if(!api)return say('Open Brrr in the desktop app.')
+ const name=String(data.get('name')).trim()||suggested
+ if(!api)return say({tone:'err',text:'Open Brrr in the desktop app to connect.'})
  const uri=String(data.get('uri')??'').trim()
- data.delete('uri');data.delete('name');data.delete('mode')
- const settings={...Object.fromEntries(Array.from(data,([k,v])=>[k,String(v)])),ssh,timeout:Number(data.get('timeout')),pool:Number(data.get('pool'))}
+ data.delete('uri');data.delete('name')
+ const settings={...Object.fromEntries(Array.from(data,([k,v])=>[k,String(v)])),ssh,tlsMode:tls?'verify':'default',timeout:Number(data.get('timeout')),pool:Number(data.get('pool'))}
  const tabs=app.tabs.filter(t=>t.profile===p)
- if(save&&tabs.length&&!confirm('Reconnect this profile and close all its tabs? Pending changes will be lost.'))return
- setBusy(true);say('Connecting…')
+ if(save&&tabs.length&&!await ask('Reconnect this profile and close all its tabs? Pending changes will be lost.'))return
+ setBusy(true);say({tone:'busy',text:'Knocking on the door…'})
  try{
  await get('test',{driver,uri,settings})
- if(!save)return say('Connection successful')
+ if(!save)return say({tone:'ok',text:'It works! Save it to start exploring.'})
  const profile={id:p?.id??crypto.randomUUID(),name,driver}
  const {persistent}=await api.save({...profile,uri,settings})
  if(p)app.remove(tabs)
  const next=new Connection(profile)
- app.profiles.set(profile.id,next);app.close()
+ app.profiles.set(profile.id,next);app.firstRun=false;app.close()
  if(!persistent)app.toast('Keyring unavailable. Re-enter details after restart.')
  await connect(next)
- }catch(e){say(message(e))}finally{setBusy(false)}
+ }catch(e){say({tone:'err',text:explain(message(e)),detail:message(e)})}finally{setBusy(false)}
  }
  async function remove(){
- if(!p||!api||!confirm('Remove '+p.name+' and close its tabs?'))return
+ if(!p)return
  setBusy(true)
- try{await api.remove(p.id);app.remove(app.tabs.filter(t=>t.profile===p));app.profiles.delete(p.id);app.close()}catch(e){say(message(e))}finally{setBusy(false)}
+ try{if(await app.forget(p))app.close()}catch(e){say({tone:'err',text:'We couldn’t remove this connection.',detail:message(e)})}finally{setBusy(false)}
  }
- return <Dialog id="connection-dialog" title={p?'Edit connection':'New connection'} busy={busy}>
- <form id="connection-form" ref={form} onInvalid={e=>go((e.target as HTMLElement).closest('section')?.dataset.panel??'general')} onSubmit={e=>{e.preventDefault();void submit(true)}}>
- {!p?.demo&&<><div id="driver-options">{(Object.keys(engines) as Driver[]).map(d=><button type="button" key={d} className="driver-card" aria-pressed={d===driver} onClick={()=>{const port=form.current!.port;if(port.value===ports[driver])port.value=ports[d];choose(d)}}><Icon name={d} className={'driver-icon '+d}/><span>{engines[d].name}</span></button>)}</div>
- <nav id="config-nav">{Object.entries({general:'General',ssh:'SSH tunnel',tls:'SSL / TLS',advanced:'Advanced'}).map(([id,title])=><button key={id} type="button" data-page={id} aria-pressed={id===page} onClick={()=>go(id)}>{title}</button>)}</nav></>}
- <section data-panel="general" hidden={page!=='general'}>{field('name','Connection name',true,p?.name)}
- {!p?.demo&&<><div className="mode-switch" role="tablist"><button type="button" className={!uri?'active':''} onClick={()=>setUri(false)}>Host &amp; credentials</button><button type="button" className={uri?'active':''} onClick={()=>setUri(true)}>Connection string</button></div>
- <fieldset hidden={uri} disabled={uri}><div className="pair address">{field('host','Host',true,'localhost')}{field('port','Port',true,ports[driver],'number')}</div>
- <div className="pair">{field('user','Username')}{field('password','Password',false,'','password')}</div>
- <div className={driver==='mongo'?'pair':''}>{field('db','Database')}{driver==='mongo'&&field('authSource','Authentication database')}</div></fieldset>
- <fieldset hidden={!uri} disabled={!uri}>{field('uri','Connection string',true,config?.uri)}<small>{engines[driver].sample}</small></fieldset></>}</section>
- {!p?.demo&&<>
- <section data-panel="ssh" hidden={page!=='ssh'}><label className="toggle"><input name="ssh" type="checkbox" checked={ssh} onChange={e=>setSSH(e.target.checked)}/>Connect through SSH</label>
- <fieldset hidden={!ssh} disabled={!ssh}><div className="pair address">{field('jumpHost','SSH host',true)}{field('jumpPort','Port',true,'22','number')}</div>
- <div className="pair">{field('jumpUser','SSH username',true)}<label>Authentication<select name="method" value={key?'key':'password'} onChange={e=>setKey(e.target.value==='key')}><option value="password">Password</option><option value="key">Private key</option></select></label></div>
- {key?<>{field('keyFile','Private key file',true)}{field('passphrase','Passphrase',false,'','password')}</>:field('jumpPassword','SSH password',true,'','password')}
- {field('fingerprint','Host key fingerprint')}<small>Leave blank to use ~/.ssh/known_hosts.</small></fieldset></section>
- <section data-panel="tls" hidden={page!=='tls'}><label>Transport security<select name="tlsMode" value={tls?'verify':'default'} onChange={e=>setTLS(e.target.value==='verify')}><option value="default">Use driver or connection string settings</option><option value="verify">Require TLS and verify server identity</option></select></label>
- <fieldset hidden={!tls} disabled={!tls}>{field('ca','CA certificate')}{field('serverName','Server name')}{field('cert','Client certificate')}{field('certKey','Client private key')}</fieldset></section>
- <section data-panel="advanced" hidden={page!=='advanced'}><div className="pair">{field('timeout','Timeout (seconds)',true,'10','number')}{field('pool','Max connections',true,'4','number')}</div></section></>}
- <div id="form-feedback" data-tone={feedback==='Connection successful'?'ok':feedback==='Connecting…'?'busy':feedback?'err':undefined} role="status">{feedback}</div><div className="dialog-actions">
- {p&&!p.demo&&<button type="button" className="button danger" id="remove" disabled={busy} onClick={remove}>Remove</button>}
- {!p?.demo&&<button type="button" id="test" className="button" disabled={busy} onClick={()=>submit(false)}>Test connection</button>}
- <button className="button primary" id="save" disabled={busy}>{p?.demo?'Save':'Save & connect'}</button></div>
+ return <Dialog id="connection-dialog" title={p?'Edit connection':'Connect a database'} busy={busy}>
+ <form className="dialog-form" id="connection-form" ref={form} onInput={edited} onInvalid={e=>{const more=(e.target as HTMLElement).closest('details');if(more)more.open=true}} onSubmit={e=>{e.preventDefault();void submit(true)}}>
+ <div className="form-body">
+ <div id="driver-options">{(Object.keys(engines) as Driver[]).map(d=><button type="button" key={d} className="driver-card" aria-pressed={d===driver} onClick={()=>pick(d)}><Icon name={d} className={'driver-icon '+d}/><span>{engines[d].name}</span></button>)}</div>
+ {!p&&<p>Fill in what you know, or ask whoever set up the database.</p>}
+ <div className="mode-switch"><button type="button" aria-pressed={!uri} onClick={()=>setUri(false)}>Enter details</button><button type="button" aria-pressed={uri} onClick={()=>setUri(true)}>Paste a connection string</button></div>
+ <fieldset hidden={uri} disabled={uri}><div className="pair address">{field('host','Host',{required:true,initial:'localhost',hint:'Use localhost if it runs on this computer.'})}{field('port','Port',{required:true,initial:ports[driver],type:'number'})}</div>
+ <div className="pair">{field('user','Username',{placeholder:users[driver]})}{field('password','Password',{type:'password',hint:'Kept in your system keyring.'})}</div>
+ <div className={driver==='mongo'?'pair':''}>{field('db','Database',{placeholder:'Optional',hint:driver==='postgres'?'If blank, PostgreSQL uses the one named after your username.':'Leave blank to choose after connecting.'})}{driver==='mongo'&&field('authSource','Login database',{placeholder:'Optional',hint:'Where your user was created, usually admin.'})}</div></fieldset>
+ <fieldset hidden={!uri} disabled={!uri}>{field('uri','Connection string',{required:true,initial:config?.uri,placeholder:engines[driver].sample,hint:<>Looks like <code>{engines[driver].sample}</code></>})}</fieldset>
+ {field('name','Name this connection',{initial:p?.name,placeholder:suggested,hint:'Optional. This is how it appears in your list.'})}
+ <div className="more"><Fold title="Connect through SSH" note={ssh?'On':'For databases you can only reach through another server'} open={!!defaults.ssh}><div>
+ <label className="toggle"><input name="ssh" type="checkbox" checked={ssh} onChange={e=>setSSH(e.target.checked)}/>Use an SSH tunnel</label>
+ <fieldset hidden={!ssh} disabled={!ssh}><div className="pair address">{field('jumpHost','SSH host',{required:true})}{field('jumpPort','Port',{required:true,initial:'22',type:'number'})}</div>
+ <div className="pair">{field('jumpUser','SSH username',{required:true})}<label>Sign in with<select name="method" value={key?'key':'password'} onChange={e=>setKey(e.target.value==='key')}><option value="password">Password</option><option value="key">Private key</option></select></label></div>
+ {key?<>{field('keyFile','Private key file',{required:true})}{field('passphrase','Passphrase',{type:'password',hint:'Only if your key has one.'})}</>:field('jumpPassword','SSH password',{required:true,type:'password'})}
+ {field('fingerprint','Host key fingerprint',{placeholder:'Optional',hint:'If blank, the server must be listed in ~/.ssh/known_hosts.'})}</fieldset></div></Fold>
+ <Fold title="Secure connection" note={tls?'On':'Require TLS and check the server’s certificate'} open={defaults.tlsMode==='verify'}><div>
+ <label className="toggle"><input type="checkbox" checked={tls} onChange={e=>setTLS(e.target.checked)}/>Require TLS and verify the server</label>
+ <fieldset hidden={!tls} disabled={!tls}>{field('ca','CA certificate',{placeholder:'Optional',hint:'Only if your provider gave you one.'})}{field('serverName','Server name',{placeholder:'Optional'})}{field('cert','Client certificate',{placeholder:'Optional'})}{field('certKey','Client private key',{placeholder:'Optional'})}</fieldset></div></Fold>
+ <Fold title="Limits" note="Timeout and number of connections"><div className="pair">{field('timeout','Timeout (seconds)',{required:true,initial:'10',type:'number'})}{field('pool','Max connections',{required:true,initial:'4',type:'number'})}</div></Fold></div>
+ </div>
+ <div id="form-feedback" data-tone={feedback?.tone} role="status">{feedback&&<><strong>{feedback.text}</strong>{feedback.detail&&<Fold title="Technical details"><code>{feedback.detail}</code></Fold>}</>}</div>
+ <div className="dialog-actions">
+ {p&&<button type="button" className="button danger aside" id="remove" disabled={busy} onClick={remove}>Remove</button>}
+ <button type="button" id="test" className={'button'+(p?'':' aside')} disabled={busy} onClick={()=>submit(false)}>Test connection</button>
+ <button className="button primary" id="save" disabled={busy}>{busy?'Connecting…':'Save & connect'}</button></div>
  </form></Dialog>
 }

@@ -287,8 +287,9 @@ dependencies = [
 
 [[package]]
 name = "brrr-engine"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
+ "bytes",
  "futures-util",
  "keyring",
  "mongodb",

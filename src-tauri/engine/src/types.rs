@@ -123,8 +123,6 @@ pub struct Reply {
     pub data: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    #[serde(rename = "defaultDB", skip_serializing_if = "Option::is_none")]
-    pub default_db: Option<String>,
     #[serde(rename = "needsURI", skip_serializing_if = "Option::is_none")]
     pub needs_uri: Option<bool>,
 }
@@ -134,7 +132,6 @@ impl Reply {
         Self {
             data: Some(data),
             error: None,
-            default_db: None,
             needs_uri: None,
         }
     }
@@ -143,7 +140,6 @@ impl Reply {
         Self {
             data: None,
             error: Some(msg.into()),
-            default_db: None,
             needs_uri: None,
         }
     }
@@ -152,7 +148,6 @@ impl Reply {
         Self {
             data: None,
             error: None,
-            default_db: None,
             needs_uri: Some(true),
         }
     }

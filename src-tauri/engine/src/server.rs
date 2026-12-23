@@ -1,6 +1,7 @@
-use crate::connection::{connect_pg, open, Connection};
+use crate::connection::{connect_pg, open, pg_message, Connection};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
+use bytes::BytesMut;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::Client as MongoClient;
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
-use tokio_postgres::types::{ToSql, Type};
+use tokio_postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
 use tokio_postgres::{Client as PgClient, Row as PgRow, SimpleQueryMessage};
 
 #[derive(Default)]
@@ -25,10 +26,13 @@ impl Server {
     }
 
     pub async fn handle(&self, req: Request) -> Result<Value, String> {
+        let connecting = matches!(req.action.as_str(), "test" | "connect");
         let result = tokio::time::timeout(Duration::from_secs(30), self.dispatch(req)).await;
         match result {
             Ok(inner) => inner,
-            Err(_) => Err("database request timed out".to_string()),
+            Err(_) if connecting => Err("database request timed out".to_string()),
+            // Nothing cancels the statement, so the server can still complete it.
+            Err(_) => Err("database request timed out. The server may still finish it, so check before you try again.".to_string()),
         }
     }
 
@@ -109,13 +113,16 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                 WHERE datallowconn AND NOT datistemplate
                   AND has_database_privilege(oid, 'CONNECT')
                 ORDER BY (datname = current_database()) DESC, datname"#;
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+            let rows = client.query(sql, &[]).await.map_err(|e| pg_message(&e))?;
             let names: Vec<String> = rows.iter().map(|r| r.get::<_, String>(0)).collect();
             Ok(json!(names))
         }
         "objects" => {
-            let sql = "SELECT table_name, table_schema, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY table_schema, table_name";
-            let rows = client.query(sql, &[]).await.map_err(|e| e.to_string())?;
+            // information_schema leaves out materialized views.
+            let sql = "SELECT table_name::text, table_schema::text, table_type::text FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ UNION ALL SELECT c.relname::text, n.nspname::text, 'MATERIALIZED VIEW' FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+ WHERE c.relkind='m' AND (pg_has_role(c.relowner,'USAGE') OR has_table_privilege(c.oid,'SELECT')) ORDER BY 2, 1";
+            let rows = client.query(sql, &[]).await.map_err(|e| pg_message(&e))?;
             let objects: Vec<Entity> = rows
                 .iter()
                 .map(|r| Entity {
@@ -184,7 +191,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "indexes" => {
@@ -199,7 +206,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "foreignKeys" => {
@@ -211,7 +218,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema, &req.object])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "diagram" => {
@@ -223,7 +230,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             let rows = client
                 .query(sql, &[&req.schema])
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| pg_message(&e))?;
             let tuples = rows
                 .iter()
                 .map(|r| {
@@ -243,7 +250,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             }
             let mut client_mut = client.simple_query("BEGIN").await;
             if let Err(e) = client_mut {
-                return Err(e.to_string());
+                return Err(pg_message(&e));
             }
             client_mut = Ok(Vec::new());
             let _ = client_mut;
@@ -255,7 +262,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                 let rows = client
                     .query(pk_sql, &[&req.schema, &req.object])
                     .await
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| pg_message(&e))?;
                 let keys: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
                 let mut preview = Vec::new();
                 for edit in &req.edits {
@@ -264,13 +271,13 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                         preview.push(format!("{};", stmt.query));
                         continue;
                     }
-                    let params: Vec<Option<String>> = stmt.args.iter().map(json_to_pg_param).collect();
+                    let params: Vec<PgText> = stmt.args.iter().map(json_to_pg_param).collect();
                     let refs: Vec<&(dyn ToSql + Sync)> =
                         params.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
                     let affected = client
                         .execute(&stmt.query, &refs)
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| pg_message(&e))?;
                     if affected != 1 {
                         return Err(format!(
                             "expected one changed row, got {affected}. Refresh and review the record"
@@ -290,7 +297,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                     client
                         .simple_query("COMMIT")
                         .await
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| pg_message(&e))?;
                 }
                 _ => {
                     let _ = client.simple_query("ROLLBACK").await;
@@ -308,7 +315,7 @@ async fn pg_simple_query(client: &PgClient, query: &str) -> Result<QueryResult, 
     let messages = client
         .simple_query(query)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| pg_message(&e))?;
     let mut out = QueryResult::empty(Vec::new());
     let mut last_affected = None;
     for msg in messages {
@@ -403,12 +410,43 @@ fn pg_rows_to_result(rows: &[PgRow]) -> QueryResult {
     out
 }
 
-fn json_to_pg_param(v: &Value) -> Option<String> {
-    match v {
+/// Sends a value in text format so PostgreSQL parses it as the column's own type.
+/// Binding a plain `String` is rejected for anything but text columns.
+#[derive(Debug)]
+struct PgText(Option<String>);
+
+impl ToSql for PgText {
+    fn to_sql(
+        &self,
+        _ty: &Type,
+        out: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        match &self.0 {
+            Some(text) => {
+                out.extend_from_slice(text.as_bytes());
+                Ok(IsNull::No)
+            }
+            None => Ok(IsNull::Yes),
+        }
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        true
+    }
+
+    fn encode_format(&self, _ty: &Type) -> Format {
+        Format::Text
+    }
+
+    to_sql_checked!();
+}
+
+fn json_to_pg_param(v: &Value) -> PgText {
+    PgText(match v {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
         other => Some(other.to_string()),
-    }
+    })
 }
 
 async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> {
@@ -458,8 +496,7 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                 ROW_LIMIT + 1,
                 req.offset
             );
-            let rows: Vec<MysqlRow> = conn.query(sql).await.map_err(|e| e.to_string())?;
-            Ok(json!(mysql_rows_to_result(rows)))
+            Ok(json!(mysql_select(&mut conn, &sql).await?))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -588,13 +625,11 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            let rows: Vec<MysqlRow> = conn.query(&req.query).await.map_err(|e| e.to_string())?;
-            if rows.is_empty() {
-                let mut out = QueryResult::empty(Vec::new());
+            let mut out = mysql_select(&mut conn, &req.query).await?;
+            if out.columns.is_empty() {
                 out.affected = Some(conn.affected_rows());
-                return Ok(json!(out));
             }
-            Ok(json!(mysql_rows_to_result(rows)))
+            Ok(json!(out))
         }
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
@@ -639,6 +674,21 @@ fn mysql_value_to_json(value: MysqlValue) -> Value {
             }
         }
     }
+}
+
+/// Rows carry their own column names, so an empty result has to take them from the statement.
+async fn mysql_select(conn: &mut mysql_async::Conn, sql: &str) -> Result<QueryResult, String> {
+    let result = conn.query_iter(sql).await.map_err(|e| e.to_string())?;
+    let columns = result
+        .columns_ref()
+        .iter()
+        .map(|c| c.name_str().into_owned())
+        .collect();
+    let rows: Vec<MysqlRow> = result.collect_and_drop().await.map_err(|e| e.to_string())?;
+    if rows.is_empty() {
+        return Ok(QueryResult::empty(columns));
+    }
+    Ok(mysql_rows_to_result(rows))
 }
 
 fn mysql_rows_to_result(rows: Vec<MysqlRow>) -> QueryResult {
@@ -790,4 +840,27 @@ async fn mongo_documents(
         out.rows.push(vec![Value::String(json_str)]);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pg_params_are_sent_as_text_for_any_column_type() {
+        for ty in [Type::INT4, Type::NUMERIC, Type::UUID, Type::JSONB] {
+            let mut out = BytesMut::new();
+            let param = json_to_pg_param(&json!("42"));
+            assert!(matches!(param.encode_format(&ty), Format::Text));
+            assert!(matches!(
+                param.to_sql_checked(&ty, &mut out),
+                Ok(IsNull::No)
+            ));
+            assert_eq!(&out[..], b"42");
+            assert!(matches!(
+                json_to_pg_param(&Value::Null).to_sql_checked(&ty, &mut out),
+                Ok(IsNull::Yes)
+            ));
+        }
+    }
 }

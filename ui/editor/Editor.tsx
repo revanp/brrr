@@ -37,10 +37,20 @@ const theme = EditorView.theme(
   },
   { dark: true },
 );
+const highlighting = syntaxHighlighting(
+  HighlightStyle.define([
+    { tag: tags.keyword, color: 'var(--keyword)' },
+    { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
+    { tag: tags.number, color: 'var(--literal)' },
+    { tag: tags.string, color: 'var(--literal)' },
+    { tag: tags.propertyName, color: 'var(--keyword)' },
+    { tag: tags.operator, color: 'var(--text)' },
+  ]),
+);
 function extensions(driver:Driver) {
   return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : PostgreSQL });
 }
-function editorState(tab:Tab,execute:()=>void) {
+function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
     doc: tab.text,selection:{anchor:tab.text.length},
     extensions: [
@@ -51,21 +61,12 @@ function editorState(tab:Tab,execute:()=>void) {
       drawSelection(),
       highlightActiveLine(),
       highlightActiveLineGutter(),
-      syntaxHighlighting(
-        HighlightStyle.define([
-          { tag: tags.keyword, color: 'var(--keyword)' },
-          { tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic' },
-          { tag: tags.number, color: 'var(--literal)' },
-          { tag: tags.string, color: 'var(--literal)' },
-          { tag: tags.propertyName, color: 'var(--keyword)' },
-          { tag: tags.operator, color: 'var(--text)' },
-        ]),
-      ),
+      highlighting,
       keymap.of([
         {
           key: 'Mod-Enter',
-          run: () => {
-            execute();
+          run: (view) => {
+            execute(view.state);
             return true;
           },
         },
@@ -82,7 +83,7 @@ import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
-import {mac,message} from '../api'
+import {ask,mac,message} from '../api'
 import {run} from './run'
 
 function updatePosition(t:Tab,s:EditorState){
@@ -101,18 +102,27 @@ export function documentCommand(tab:Tab,doc?:Record<string,unknown>){
  t.operation='command'
 }
 
-const Tabs=observer(function Tabs(){
+export function Code({driver,text}:{driver:Driver;text:string}){
+ const host=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{
+ const view=new EditorView({parent:host.current!,doc:text,extensions:[extensions(driver),theme,highlighting,lineNumbers(),EditorView.lineWrapping,EditorState.readOnly.of(true)]})
+ return ()=>view.destroy()
+ },[driver,text])
+ return <div className="code-view" ref={host}/>
+}
+export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist">{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':'file'}/><span>{t.label}{t.draft?' •':''}</span></button>
- <Tool name="x" title={'Close '+t.label} onClick={()=>{if(t.draft&&!confirm('Discard pending changes?'))return;if(app.tabs.length===1)app.add(t.profile,t.database,t.object);app.remove([t])}}/>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved?' •':''}</span></button>
+ <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return;app.remove([t])}}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })
 export const Editor=observer(function Editor({t}:{t:Tab}){
  const host=useRef<HTMLDivElement>(null),view=useRef<EditorView|null>(null),file=useRef<HTMLInputElement>(null)
- function execute(){
- const s=view.current!.state,{from,to}=s.selection.main
+ // A tab keeps its key bindings after this editor unmounts, so they pass the state in.
+ function execute(s:EditorState){
+ const {from,to}=s.selection.main
  void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
  }
  useLayoutEffect(()=>{
@@ -136,7 +146,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
  <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.query('EXPLAIN '+text(),'Explain')}>Explain</button>
- <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={execute}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
+ <button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
  if(!e.currentTarget.hasPointerCapture(e.pointerId))return
