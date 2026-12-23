@@ -119,9 +119,14 @@ pub fn build_rustls_config(settings: &Settings) -> Result<Option<Arc<ClientConfi
 }
 
 /// `tokio_postgres::Error` prints only its kind (such as "db error"); the reason is in its source.
-fn pg_message(error: &tokio_postgres::Error) -> String {
+pub(crate) fn pg_message(error: &tokio_postgres::Error) -> String {
     if let Some(db) = error.as_db_error() {
-        return db.message().to_string();
+        return [Some(db.message()), db.detail(), db.hint()]
+            .into_iter()
+            .flatten()
+            .map(|part| part.trim_end_matches('.'))
+            .collect::<Vec<_>>()
+            .join(". ");
     }
     match std::error::Error::source(error) {
         Some(source) => format!("{error}: {source}"),
