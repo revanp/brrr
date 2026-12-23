@@ -2,7 +2,7 @@ import {useState,useEffect,useLayoutEffect,useRef,type ReactNode} from 'react'
 import {observer} from 'mobx-react-lite'
 import type {Entity} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
-import {message} from '../api'
+import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
 import {systemDatabases} from '../schema'
@@ -127,5 +127,5 @@ export const Explorer=observer(function Explorer(){
  </Collapse>
  </div>)}</nav>
  <GettingStarted/>
- <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>⌘ ,</small></button></aside>
+ <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>{mac?'⌘':'Ctrl'} ,</small></button></aside>
 })
