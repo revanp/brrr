@@ -111,10 +111,22 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={active?.profile===p&&active.database===db&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
  </Collapse></>
 })
+function Refresh(){
+ const [spinning,set]=useState(false)
+ const busy=useRef(false)
+ async function run(){
+ if(busy.current)return
+ busy.current=true;set(true)
+ await app.refresh()
+ busy.current=false
+ }
+ // Stop only at the end of a turn, so a fast refresh still shows one full spin.
+ return <span className={spinning?'spinning':undefined} onAnimationIteration={()=>{if(!busy.current)set(false)}}><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={()=>void run()}/></span>
+}
 export const Explorer=observer(function Explorer(){
  const profiles=[...app.profiles.values()]
  return <aside className="sidebar">
- <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool name="refresh" id="refresh" title="Refresh explorer" onClick={app.refresh}/></span></div>
+ <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Refresh/></span></div>
  <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
  <nav id="tree" className="tree">{profiles.map(p=><div key={p.id}>
  <MenuRow style={'tree-profile driver-'+p.driver+(app.active?.profile===p?' current':'')} label={p.name} actions={profileActions(p)}>
