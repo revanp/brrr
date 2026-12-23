@@ -24,7 +24,7 @@ export function Columns({target,columns,set,multi}:{target:Target;columns:Column
  </div>)}</div>{multi&&<button type="button" className="button" onClick={()=>set([...columns,{name:'',type:choices[0]}])}>+ Add column</button>}</>
 }
 export async function databaseSetting({p,db}:Target){
- if(p.demo||p.driver==='mongo')return ''
+ if(p.driver==='mongo')return ''
  const query=p.driver==='postgres'?'SELECT datconnlimit FROM pg_database WHERE datname=current_database()':'SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=DATABASE()'
  return String((await get('query',{connection:p.id,database:db,query})).rows[0][0])
 }

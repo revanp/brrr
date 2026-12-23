@@ -2,8 +2,7 @@ import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
 import type {Profile,Result,Scope,Entity} from '../../shared/api'
-import {api,get,message,request} from '../api'
-import {demoData,demoObjects,revenueResults,sampleQuery} from '../demo'
+import {api,get,mac,message,request} from '../api'
 
 configure({enforceActions:'never'})
 export class Connection {
@@ -17,57 +16,18 @@ export class Connection {
  get id(){return this.profile.id}
  get driver(){return this.profile.driver}
  get name(){return this.profile.name}
- get demo(){return this.id==='demo'}
  async load(database:string){
  if(!database)return
- const items=this.demo?[...demoObjects]:await get('objects',{connection:this.id,database})
+ const items=await get('objects',{connection:this.id,database})
  if(this.connected)this.objects.set(database,items)
  }
  async columns(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- return {
- columns:['column_name','data_type','key','nullable','default','extra','collation','comment'],
- rows:d.columns.map((c,i)=>{
- const isPK=c==='id'||(i===0&&c.endsWith('_id'))
- const isFK=!isPK&&c.endsWith('_id')
- const type=d.types?.[i]??(c.endsWith('id')?'integer':c==='created_at'?'timestamp':'text')
- return [
- c,
- type,
- isPK?'PK':isFK?'FK':'',
- isPK||c==='created_at'?'NO':'YES',
- c==='created_at'?'now()':null,
- isPK&&type.startsWith('int')?'identity (by default)':'',
- null,
- isPK?'Primary key':isFK?'References '+c.slice(0,-3)+'s.id':null,
- ]
- })
- }
- }
  return get('structure',{connection:this.id,database,schema:item.schema,object:item.name})
  }
  async indexes(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- const pk=d.columns.includes('id')?'id':d.columns[0]
- return {
- columns:['index_name','definition','kind'],
- rows:[[item.name+'_pkey',`CREATE UNIQUE INDEX ${item.name}_pkey ON public.${item.name} USING btree (${pk})`,'constraint']]
- }
- }
  return get('indexes',{connection:this.id,database,schema:item.schema,object:item.name})
  }
  async foreignKeys(database:string,item:Entity):Promise<Result>{
- if(this.demo){
- const d=demoData[item.name]
- const rows=d.columns.filter((c,i)=>i>0&&c.endsWith('_id')).map(c=>[
- `${item.name}_${c}_fkey`,
- `FOREIGN KEY (${c}) REFERENCES public.${c.slice(0,-3)}s(id)`,
- 'foreign key'
- ])
- return {columns:['constraint_name','definition','kind'],rows}
- }
  return get('foreignKeys',{connection:this.id,database,schema:item.schema,object:item.name})
  }
 }
@@ -118,8 +78,7 @@ export class Tab{
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
  this.offset=offset;this.index=0
- const item=this.object
- return this.execute(async()=>this.profile.demo?structuredClone(demoData[item.name]):get('preview',{...this.scope,offset}))
+ return this.execute(()=>get('preview',{...this.scope,offset}))
  }
  showStructure(){
  const item=this.object
@@ -142,6 +101,7 @@ export class Tab{
  }
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
+export interface Guide {connect:boolean;table:boolean;query:boolean;closed:boolean}
 let timer:number
 class Workspace{
  profiles=new Map<string,Connection>()
@@ -152,23 +112,28 @@ class Workspace{
  notice=''
  history:Run[]=[]
  modal:ReactNode=null
- welcome=localStorage.getItem('launch')==='manager'
+ welcome=true
+ loaded?:boolean
+ skipped=!!localStorage.getItem('skipped')
+ guide=JSON.parse(localStorage.getItem('guide')??'null') as Guide|null
  aliases=observable.map<string,string>()
- serial=1
+ serial=0
  constructor(){
  makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
- const p=new Connection({id:'demo',name:'Studio Demo',driver:'postgres'})
- p.opened=p.connected=true;p.databases=['studio'];p.objects.set('studio',[...demoObjects])
- this.profiles.set(p.id,p)
- const first=new Tab(p,'studio','Customer revenue',sampleQuery,demoObjects[0])
- first.result=revenueResults;this.tabs.push(first);this.active=first
- for(const key of ['orders','subscriptions']){
- const tab=new Tab(p,'studio',key==='orders'?'Recent orders':'Subscriptions','SELECT * FROM '+key+';',demoObjects.find(o=>o.name===key))
- tab.result=structuredClone(demoData[key]);this.tabs.push(tab)
  }
+ get firstRun(){return !!this.loaded&&!this.skipped&&!this.profiles.size}
+ skip(){this.startGuide();this.skipped=true;localStorage.setItem('skipped','1')}
+ startGuide(){if(!this.guide)this.saveGuide({connect:false,table:false,query:false,closed:false})}
+ saveGuide(guide:Guide){this.guide=guide;localStorage.setItem('guide',JSON.stringify(guide))}
+ guideStep(step:'connect'|'table'|'query'){
+ if(!this.guide||this.guide.closed||this.guide[step])return
+ const next={...this.guide,[step]:true}
+ next.closed=next.connect&&next.table&&next.query
+ this.saveGuide(next)
+ if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
  }
  async init(){
- try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile))}catch(e){this.toast(message(e))}
+ try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
  toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
  close(){this.modal=null}
@@ -194,6 +159,7 @@ class Workspace{
  }
  open(p:Connection,db:string,item:Entity){
  const t=this.tabs.find(t=>t.profile===p&&t.database===db&&t.browser&&same(t.object,item))
+ this.guideStep('table')
  if(t)this.select(t)
  else void this.add(p,db,item,p.driver==='mongo'?'{}':'',item.name,true).preview()
  }
@@ -202,14 +168,15 @@ class Workspace{
  this.connecting=p.id
  try{
  let db
- if(!p.connected&&!p.demo){
+ if(!p.connected){
  const reply=await request('connect',{connection:p.id})
  if(reply.needsURI){missing();return}
  db=reply.defaultDB;p.objects.clear()
  }
  p.connected=true;p.opened=true
- if(!p.demo)p.databases=await get('databases',{connection:p.id})
+ p.databases=await get('databases',{connection:p.id})
  await this.database(p,db&&p.databases.includes(db)?db:p.databases[0]??'')
+ this.guideStep('connect')
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
  }
@@ -219,7 +186,7 @@ class Workspace{
  if(tabs.length&&!confirm('Close '+(db??p.name)+' and '+tabs.length+' tab(s)? Unsaved queries and edits will be lost.'))return
  try{
  if(db===undefined){
- if(!p.demo)await get('disconnect',{connection:p.id})
+ await get('disconnect',{connection:p.id})
  p.connected=p.opened=false;p.objects.clear()
  }else p.objects.delete(db)
  this.remove(tabs)
@@ -228,7 +195,7 @@ class Workspace{
  async refresh(){
  const t=this.active;if(!t)return
  try{
- if(!t.profile.demo)t.profile.databases=await get('databases',{connection:t.profile.id})
+ t.profile.databases=await get('databases',{connection:t.profile.id})
  await t.profile.load(t.database)
  if(t.browser)await t.preview(t.offset)
  }catch(e){this.toast(message(e))}

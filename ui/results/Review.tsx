@@ -1,6 +1,5 @@
 import {useState,useEffect} from 'react'
 import {get,message} from '../api'
-import {demoData} from '../demo'
 import {Dialog} from '../Dialog'
 import {app,type Tab} from '../workspace/model'
 import {Grid} from './Grid'
@@ -9,20 +8,18 @@ import {observer} from 'mobx-react-lite'
 
 export function Review({t}:{t:Tab}){
  const [changes]=useState(()=>edits(t.result!,t.draft!))
- const demo=t.profile.demo
  const missingValues=changes.some(e=>!Object.keys(e.values).length)
  const [checked,check]=useState(false),[busy,setBusy]=useState(false)
  const [error,fail]=useState(missingValues?'Enter at least one value per new row.':'')
- const [sql,setSQL]=useState(demo&&!missingValues?'Sample data only · No database writes.':'')
+ const [sql,setSQL]=useState('')
  useEffect(()=>{
- if(missingValues||demo)return
+ if(missingValues)return
  get('plan',{...t.scope,edits:changes}).then(setSQL).catch(e=>fail(message(e)))
- },[t,demo,changes,missingValues])
+ },[t,changes,missingValues])
  async function commit(){
  setBusy(true)
  try{
- if(demo)demoData[t.object!.name].rows=t.draft!.rows
- else await get('apply',{...t.scope,edits:changes})
+ await get('apply',{...t.scope,edits:changes})
  t.draft=undefined;app.close();void t.preview(t.offset)
  }catch(e){fail(message(e));check(false)}finally{setBusy(false)}
  }
@@ -30,9 +27,9 @@ export function Review({t}:{t:Tab}){
  <div className="current">{[t.profile.name,t.database,t.object?.schema,t.object?.name].filter(Boolean).join(' / ')}</div>
  {changes.map(({i,before,values})=><section key={i}><h3>{before?'Update record '+String(before.id??i+1):'Insert record'}</h3>
  <Grid data={{columns:['Field','Before','After'],rows:Object.entries(values).map(([key,v])=>[key,before?.[key],v])}}/></section>)}
- {sql&&<><h3>{demo?'Preview':'SQL preview'}</h3><pre>{sql}</pre><label className="bar"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
+ {sql&&<><h3>SQL preview</h3><pre>{sql}</pre><label className="bar"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
  {error&&<p className="danger">{error}</p>}</div>
- <div className="bar"><button disabled={busy} className="button" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>{demo?'Apply to demo':'Commit changes'}</button></div></Dialog>
+ <div className="bar"><button disabled={busy} className="button" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></Dialog>
 }
 export const Compare=observer(function Compare({t}:{t:Tab}){
  const a=t.checkpoint,b=t.result
