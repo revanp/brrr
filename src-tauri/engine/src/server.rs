@@ -1,6 +1,7 @@
 use crate::connection::{connect_pg, open, Connection};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
+use bytes::BytesMut;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::Client as MongoClient;
@@ -11,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
-use tokio_postgres::types::{ToSql, Type};
+use tokio_postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
 use tokio_postgres::{Client as PgClient, Row as PgRow, SimpleQueryMessage};
 
 #[derive(Default)]
@@ -264,7 +265,7 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                         preview.push(format!("{};", stmt.query));
                         continue;
                     }
-                    let params: Vec<Option<String>> = stmt.args.iter().map(json_to_pg_param).collect();
+                    let params: Vec<PgText> = stmt.args.iter().map(json_to_pg_param).collect();
                     let refs: Vec<&(dyn ToSql + Sync)> =
                         params.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
                     let affected = client
@@ -403,12 +404,43 @@ fn pg_rows_to_result(rows: &[PgRow]) -> QueryResult {
     out
 }
 
-fn json_to_pg_param(v: &Value) -> Option<String> {
-    match v {
+/// Sends a value in text format so PostgreSQL parses it as the column's own type.
+/// Binding a plain `String` is rejected for anything but text columns.
+#[derive(Debug)]
+struct PgText(Option<String>);
+
+impl ToSql for PgText {
+    fn to_sql(
+        &self,
+        _ty: &Type,
+        out: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        match &self.0 {
+            Some(text) => {
+                out.extend_from_slice(text.as_bytes());
+                Ok(IsNull::No)
+            }
+            None => Ok(IsNull::Yes),
+        }
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        true
+    }
+
+    fn encode_format(&self, _ty: &Type) -> Format {
+        Format::Text
+    }
+
+    to_sql_checked!();
+}
+
+fn json_to_pg_param(v: &Value) -> PgText {
+    PgText(match v {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
         other => Some(other.to_string()),
-    }
+    })
 }
 
 async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> {
@@ -790,4 +822,27 @@ async fn mongo_documents(
         out.rows.push(vec![Value::String(json_str)]);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pg_params_are_sent_as_text_for_any_column_type() {
+        for ty in [Type::INT4, Type::NUMERIC, Type::UUID, Type::JSONB] {
+            let mut out = BytesMut::new();
+            let param = json_to_pg_param(&json!("42"));
+            assert!(matches!(param.encode_format(&ty), Format::Text));
+            assert!(matches!(
+                param.to_sql_checked(&ty, &mut out),
+                Ok(IsNull::No)
+            ));
+            assert_eq!(&out[..], b"42");
+            assert!(matches!(
+                json_to_pg_param(&Value::Null).to_sql_checked(&ty, &mut out),
+                Ok(IsNull::Yes)
+            ));
+        }
+    }
 }

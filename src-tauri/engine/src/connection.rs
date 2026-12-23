@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
-use tokio_postgres::config::Config as PgConfig;
+use tokio_postgres::config::{Config as PgConfig, SslMode};
 use tokio_postgres::{Client as PgClient, NoTls};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -198,6 +198,10 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 None
             };
 
+            if tls.is_some() {
+                // The default mode, Prefer, silently falls back to plaintext.
+                config.ssl_mode(SslMode::Require);
+            }
             config.connect_timeout(timeout);
             let default_db = config.get_dbname().unwrap_or("").to_string();
 
@@ -368,5 +372,42 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
             Ok(Connection::Mongo { client, tunnel })
         }
         _ => Err("unsupported database driver".to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn verified_tls_never_falls_back_to_plaintext() {
+        for query in ["", "?sslmode=prefer", "?sslmode=disable"] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 8];
+                socket.read_exact(&mut request).await.unwrap();
+                socket.write_all(b"N").await.unwrap();
+                let mut rest = Vec::new();
+                let _ = socket.read_to_end(&mut rest).await;
+                (request, rest)
+            });
+            let req = Request {
+                driver: "postgres".into(),
+                uri: format!("postgresql://u:secret@127.0.0.1:{port}/db{query}"),
+                settings: Settings {
+                    tls_mode: "verify".into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            assert!(open(&req, Duration::from_secs(2)).await.is_err());
+            let (request, rest) = server.await.unwrap();
+            assert_eq!(request, [0, 0, 0, 8, 4, 210, 22, 47], "expected SSLRequest");
+            assert!(rest.is_empty(), "sent data after TLS was refused");
+        }
     }
 }
