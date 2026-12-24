@@ -13,7 +13,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { sql, PostgreSQL, MySQL, SQLite } from '@codemirror/lang-sql';
+import { acceptCompletion, autocompletion } from '@codemirror/autocomplete';
 import { json } from '@codemirror/lang-json';
 
 const dialect = new Compartment();
@@ -33,6 +33,12 @@ const theme = EditorView.theme(
     },
     '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 14px' },
     '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--lineFocus)' },
+    '.cm-tooltip': { background: 'var(--panel)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: '8px', overflow: 'hidden', boxShadow: '0 8px 24px #00000026' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--mono)', fontSize: '12.5px', maxHeight: '230px', minWidth: '220px' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { display: 'flex', alignItems: 'baseline', gap: '14px', padding: '4px 10px' },
+    '.cm-tooltip-autocomplete ul li[aria-selected]': { background: 'var(--selected)', color: 'var(--text)' },
+    '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '650' },
+    '.cm-completionDetail': { marginLeft: 'auto', fontStyle: 'normal', fontSize: '11px', color: 'var(--faint)' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { background: 'var(--selected) !important' },
   },
   { dark: true },
@@ -47,8 +53,8 @@ const highlighting = syntaxHighlighting(
     { tag: tags.operator, color: 'var(--text)' },
   ]),
 );
-function extensions(driver:Driver) {
-  return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : driver === 'postgres' ? PostgreSQL : SQLite });
+function extensions(driver:Driver, known:Known = {items:[],fields:new Map()}) {
+  return driver === 'mongo' ? json() : sqlSupport(driver, known);
 }
 function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
@@ -57,6 +63,7 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
       dialect.of(extensions(tab.profile.driver)),
       theme,
       history(),
+      autocompletion({ icons: false }),
       lineNumbers(),
       drawSelection(),
       highlightActiveLine(),
@@ -70,6 +77,7 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
             return true;
           },
         },
+        { key: 'Tab', run: acceptCompletion },
         indentWithTab,
         ...defaultKeymap,
         ...historyKeymap,
@@ -82,12 +90,14 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
   });
 }
 import {useLayoutEffect,useRef} from 'react'
+import {autorun,reaction} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
 import {isLocal} from '../engines'
 import {ask,get,mac,message} from '../api'
+import {schemasIn,sqlSupport,type Known} from './complete'
 import {indent} from './json'
 import {run} from './run'
 import {leave,saveQuery} from '../workspace/Leave'
@@ -142,7 +152,13 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  const v=new EditorView({parent:host.current!,state:t.state??editorState(t,execute)})
  view.current=v;updatePosition(t,v.state)
  if(!t.browser&&!t.text)v.focus()
- return ()=>{t.state=v.state;v.destroy();view.current=null}
+ // Table tabs hide the editor, so they don’t need to know every column.
+ const {profile:p,database:db}=t,suggest=!t.mongo&&!t.browser
+ const stops=suggest?[autorun(()=>{
+ const items=p.objects.get(db)
+ if(items)for(const schema of p.driver==='postgres'?schemasIn(t.content,items,t.object?.schema):[''])void p.loadFields(db,schema)
+ }),reaction(()=>extensions(p.driver,{items:p.objects.get(db)??[],fields:new Map(p.fields.get(db))}),support=>v.dispatch({effects:dialect.reconfigure(support)}),{fireImmediately:true})]:[]
+ return ()=>{stops.forEach(stop=>stop());t.state=v.state;v.destroy();view.current=null}
  },[t])
  const text=()=>view.current!.state.doc.toString()
  function reformat(){

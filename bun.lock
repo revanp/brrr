@@ -5,6 +5,7 @@
     "": {
       "name": "brrr-db",
       "dependencies": {
+        "@codemirror/autocomplete": "^6.20.4",
         "@fontsource-variable/geist": "^5.3.1",
         "@fontsource-variable/geist-mono": "^5.3.1",
         "mobx": "6",
