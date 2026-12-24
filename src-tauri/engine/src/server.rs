@@ -1,7 +1,9 @@
 use crate::connection::{connect_pg, open, pg_message, Connection};
 use crate::stop::{is_plain_read, Control, Stop, MYSQL_SERVER};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
-use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
+use crate::workspace::{
+    build_diagram, identifier, namespace, page_size, plan_edit, plan_page, Column,
+};
 use bytes::BytesMut;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
@@ -215,23 +217,33 @@ async fn handle_postgres(
             Ok(json!(objects))
         }
         "preview" => {
-            if req.offset < 0 {
-                return Err("invalid offset".to_string());
+            let columns = pg_columns(client, req).await?;
+            let page = plan_page("postgres", req, &columns)?;
+            let types = pg_types(client, &page.query).await;
+            let mut query = page.query;
+            if !page.args.is_empty() {
+                // Only the extended protocol binds values, and only the simple one returns text.
+                control.check()?;
+                client
+                    .simple_query("BEGIN")
+                    .await
+                    .map_err(|e| pg_message(&e))?;
+                let params: Vec<PgText> = page.args.iter().map(json_to_pg_param).collect();
+                let refs: Vec<&(dyn ToSql + Sync)> =
+                    params.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
+                client
+                    .execute(
+                        &format!("DECLARE brrr_page NO SCROLL CURSOR FOR {query}"),
+                        &refs,
+                    )
+                    .await
+                    .map_err(|e| control.pg_error(&e))?;
+                query = "FETCH ALL FROM brrr_page".to_string();
             }
-            let qualified = format!(
-                "{}.{}",
-                identifier("postgres", &req.schema),
-                identifier("postgres", &req.object)
-            );
-            let sql = format!(
-                "SELECT * FROM {qualified} LIMIT {} OFFSET {}",
-                ROW_LIMIT + 1,
-                req.offset
-            );
-            let types = pg_types(client, &sql).await;
             // The LIMIT already ends it, so there is nothing to cut short.
+            let size = page_size(req)?;
             Ok(json!(primary(
-                pg_run(client, &sql, types, false, control).await?
+                pg_run(client, &query, types, false, size, control).await?
             )))
         }
         "structure" => {
@@ -340,18 +352,11 @@ async fn handle_postgres(
             client_mut = Ok(Vec::new());
             let _ = client_mut;
 
-            let pk_sql = r#"SELECT k.column_name FROM information_schema.table_constraints t JOIN information_schema.key_column_usage k
- USING (constraint_catalog,constraint_schema,constraint_name,table_schema,table_name)
- WHERE t.constraint_type='PRIMARY KEY' AND t.table_schema=$1 AND t.table_name=$2"#;
             let result: Result<Value, String> = async {
-                let rows = client
-                    .query(pk_sql, &[&req.schema, &req.object])
-                    .await
-                    .map_err(|e| pg_message(&e))?;
-                let keys: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+                let columns = pg_columns(client, req).await?;
                 let mut preview = Vec::new();
                 for edit in &req.edits {
-                    let stmt = plan_edit("postgres", req, edit, &keys)?;
+                    let stmt = plan_edit("postgres", req, edit, &columns)?;
                     if req.action == "plan" {
                         preview.push(format!("{};", stmt.query));
                         continue;
@@ -391,7 +396,15 @@ async fn handle_postgres(
             result
         }
         "query" => Ok(json!(primary(
-            pg_run(client, &req.query, None, is_plain_read(&req.query), control).await?
+            pg_run(
+                client,
+                &req.query,
+                None,
+                is_plain_read(&req.query),
+                ROW_LIMIT,
+                control
+            )
+            .await?
         ))),
         "run" => {
             let types = pg_types(client, &req.query).await;
@@ -401,6 +414,7 @@ async fn handle_postgres(
                     &req.query,
                     types,
                     is_plain_read(&req.query),
+                    ROW_LIMIT,
                     control
                 )
                 .await?
@@ -421,6 +435,27 @@ fn primary(mut results: Vec<QueryResult>) -> QueryResult {
     }
 }
 
+async fn pg_columns(client: &PgClient, req: &Request) -> Result<Vec<Column>, String> {
+    let sql = "SELECT a.attname::text, pg_catalog.format_type(a.atttypid, NULL), array_position(p.conkey, a.attnum)
+        FROM pg_catalog.pg_attribute a
+        JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_catalog.pg_constraint p ON p.conrelid = c.oid AND p.contype = 'p'
+        WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum";
+    let rows = client
+        .query(sql, &[&req.schema, &req.object])
+        .await
+        .map_err(|e| pg_message(&e))?;
+    Ok(rows
+        .iter()
+        .map(|r| Column {
+            name: r.get(0),
+            kind: r.get(1),
+            key: r.get::<_, Option<i32>>(2).map(i64::from),
+        })
+        .collect())
+}
+
 /// The text protocol leaves out column types, so they come from preparing the query.
 /// That only works for a single statement; mistakes in it are reported when it runs.
 async fn pg_types(client: &PgClient, query: &str) -> Option<Vec<String>> {
@@ -438,12 +473,13 @@ async fn pg_types(client: &PgClient, query: &str) -> Option<Vec<String>> {
     )
 }
 
-/// Returns one result per statement, each holding up to `ROW_LIMIT` rows.
+/// Returns one result per statement, each holding up to `limit` rows.
 async fn pg_run(
     client: &PgClient,
     query: &str,
     types: Option<Vec<String>>,
     cut: bool,
+    limit: usize,
     control: &Control,
 ) -> Result<Vec<QueryResult>, String> {
     // Finding the types may have been what was stopped.
@@ -470,7 +506,7 @@ async fn pg_run(
             }
             SimpleQueryMessage::Row(row) => {
                 let Some(out) = &mut current else { continue };
-                if out.rows.len() < ROW_LIMIT {
+                if out.rows.len() < limit {
                     let value = |i| row.get(i).map_or(Value::Null, |s: &str| json!(s));
                     out.rows.push((0..row.len()).map(value).collect());
                     continue;
@@ -623,22 +659,28 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
             Ok(json!(objects))
         }
         "preview" => {
-            if req.offset < 0 {
-                return Err("invalid offset".to_string());
-            }
             mysql_begin(&mut conn, &req.database, control).await?;
-            let qualified = format!(
-                "{}.{}",
-                identifier("mysql", &req.database),
-                identifier("mysql", &req.object)
-            );
-            let sql = format!(
-                "SELECT * FROM {qualified} LIMIT {} OFFSET {}",
-                ROW_LIMIT + 1,
-                req.offset
-            );
+            let columns = mysql_columns(&mut conn, req).await?;
+            let page = plan_page("mysql", req, &columns)?;
+            let mut query = page.query;
+            if !page.args.is_empty() {
+                // Prepared this way, values are bound and rows still come back as text.
+                let names: Vec<String> =
+                    (0..page.args.len()).map(|i| format!("@brrr_{i}")).collect();
+                let set: String = names.iter().map(|name| format!(", {name} = ?")).collect();
+                let mut params = vec![MysqlValue::from(query)];
+                params.extend(page.args.iter().map(json_to_mysql_param));
+                conn.exec_drop(format!("SET @brrr_page = ?{set}"), params)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                conn.query_drop("PREPARE brrr_page FROM @brrr_page")
+                    .await
+                    .map_err(|e| e.to_string())?;
+                query = format!("EXECUTE brrr_page USING {}", names.join(", "));
+            }
+            let size = page_size(req)?;
             Ok(json!(primary(
-                mysql_run(&mut conn, &sql, false, control).await?
+                mysql_run(&mut conn, &query, false, size, control).await?
             )))
         }
         "structure" => {
@@ -720,17 +762,11 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
                 let _ = tx.rollback().await;
                 return Err("editing requires InnoDB".to_string());
             }
-            let keys: Vec<String> = tx
-                .exec(
-                    "SELECT column_name FROM information_schema.key_column_usage WHERE constraint_name='PRIMARY' AND table_schema=? AND table_name=?",
-                    (schema, &req.object),
-                )
-                .await
-                .map_err(|e| e.to_string())?;
+            let columns = mysql_columns(&mut tx, req).await?;
 
             let mut preview = Vec::new();
             for edit in &req.edits {
-                let stmt = match plan_edit("mysql", req, edit, &keys) {
+                let stmt = match plan_edit("mysql", req, edit, &columns) {
                     Ok(s) => s,
                     Err(e) => {
                         let _ = tx.rollback().await;
@@ -764,8 +800,14 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
         }
         "query" | "run" => {
             mysql_begin(&mut conn, &req.database, control).await?;
-            let results =
-                mysql_run(&mut conn, &req.query, is_plain_read(&req.query), control).await?;
+            let results = mysql_run(
+                &mut conn,
+                &req.query,
+                is_plain_read(&req.query),
+                ROW_LIMIT,
+                control,
+            )
+            .await?;
             Ok(if req.action == "run" {
                 json!(results)
             } else {
@@ -775,6 +817,19 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
     }
+}
+
+async fn mysql_columns(conn: &mut impl Queryable, req: &Request) -> Result<Vec<Column>, String> {
+    let sql = "SELECT c.column_name, c.data_type, k.ordinal_position FROM information_schema.columns c
+        LEFT JOIN information_schema.key_column_usage k ON k.constraint_name = 'PRIMARY'
+            AND k.table_schema = c.table_schema AND k.table_name = c.table_name AND k.column_name = c.column_name
+        WHERE c.table_schema = ? AND c.table_name = ? ORDER BY c.ordinal_position";
+    let rows: Vec<(String, String, Option<i64>)> = conn
+        .exec(sql, (&req.database, &req.object))
+        .await
+        .map_err(|e| e.to_string())?;
+    let column = |(name, kind, key)| Column { name, kind, key };
+    Ok(rows.into_iter().map(column).collect())
 }
 
 fn mysql_string(row: &MysqlRow, idx: usize) -> String {
@@ -829,7 +884,7 @@ async fn mysql_begin(
         format!("USE {}; ", identifier("mysql", database))
     };
     let query = format!("{select}{MYSQL_SERVER}");
-    let found = primary(mysql_run(conn, &query, false, control).await?);
+    let found = primary(mysql_run(conn, &query, false, 1, control).await?);
     let server = found.rows.first().and_then(|row| row.first()?.as_str());
     control.arm(Stop::Mysql {
         opts: conn.opts().clone(),
@@ -839,11 +894,12 @@ async fn mysql_begin(
     Ok(())
 }
 
-/// Returns one result per statement, each holding up to `ROW_LIMIT` rows.
+/// Returns one result per statement, each holding up to `limit` rows.
 async fn mysql_run(
     conn: &mut mysql_async::Conn,
     query: &str,
     cut: bool,
+    limit: usize,
     control: &Control,
 ) -> Result<Vec<QueryResult>, String> {
     control.check()?;
@@ -874,7 +930,7 @@ async fn mysql_run(
                 Err(_) if stopped => break,
                 Err(e) => return Err(explain(e, results.len())),
             };
-            if out.rows.len() < ROW_LIMIT {
+            if out.rows.len() < limit {
                 out.rows
                     .push(row.unwrap().into_iter().map(mysql_value_to_json).collect());
             } else if !out.more {
@@ -999,11 +1055,28 @@ async fn handle_mongo(client: &MongoClient, req: &Request) -> Result<Value, Stri
             if req.offset < 0 {
                 return Err("invalid offset".to_string());
             }
-            Ok(json!(mongo_documents(client, req, doc! {}).await?))
+            let mut sort = doc! {};
+            if let Some(order) = &req.order {
+                sort.insert(&order.column, if order.descending { -1 } else { 1 });
+            }
+            if !sort.contains_key("_id") {
+                sort.insert("_id", 1);
+            }
+            let page = mongo_documents(client, req, doc! {}, sort, page_size(req)?).await?;
+            Ok(json!(page))
         }
         "query" => {
             let filter: Document = parse_extjson_doc(&req.query)?;
-            Ok(json!(mongo_documents(client, req, filter).await?))
+            let sort = match req.sort.as_str() {
+                "" => doc! {},
+                sort => parse_extjson_doc(sort)?,
+            };
+            let limit = match req.limit {
+                1..=ROW_LIMIT => req.limit,
+                _ => ROW_LIMIT,
+            };
+            let found = mongo_documents(client, req, filter, sort, limit).await?;
+            Ok(json!(found))
         }
         "editDocument" => {
             let shown = parse_extjson_doc(&req.query)?;
@@ -1094,29 +1167,24 @@ async fn mongo_documents(
     client: &MongoClient,
     req: &Request,
     filter: Document,
+    sort: Document,
+    limit: usize,
 ) -> Result<QueryResult, String> {
     if req.database.is_empty() || req.object.is_empty() {
         return Err("select a MongoDB collection first".to_string());
     }
-    let limit = if req.limit == 0 || req.limit > ROW_LIMIT {
-        ROW_LIMIT
-    } else {
-        req.limit
-    };
     let collection = client
         .database(&req.database)
         .collection::<Document>(&req.object);
-    let mut find = collection
+    let mut cursor = collection
         .find(filter)
         .limit((limit + 1) as i64)
         .skip(req.offset as u64)
         // Without this, a find that Brrr stopped waiting for could keep running.
-        .max_time(TIME_LIMIT);
-    if !req.sort.is_empty() {
-        let sort_doc = parse_extjson_doc(&req.sort)?;
-        find = find.sort(sort_doc);
-    }
-    let mut cursor = find.await.map_err(|e| e.to_string())?;
+        .max_time(TIME_LIMIT)
+        .sort(sort)
+        .await
+        .map_err(|e| e.to_string())?;
     let mut out = QueryResult::empty(vec!["Document".to_string()]);
     while let Some(doc) = cursor.try_next().await.map_err(|e| e.to_string())? {
         if out.rows.len() >= limit {

@@ -4,7 +4,11 @@ export interface Config {uri:string;settings?:Record<string,string|boolean|numbe
 export interface Entity {name:string;schema:string;kind:string}
 export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number}
 export type Diagram=[string,[string,string,string][]][]
-export type Edit={values:Record<string,unknown>;before?:Record<string,unknown>}
+/** `remove` deletes the row that `before` describes. */
+export type Edit={values:Record<string,unknown>;before?:Record<string,unknown>;remove?:boolean}
+export type Operator='='|'!='|'<'|'<='|'>'|'>='|'between'|'in'|'contains'|'starts'|'null'|'notnull'
+export interface Condition {column:string;operator:Operator;values:string[]}
+export interface Order {column:string;descending:boolean}
 export interface Scope {connection:string;database:string;object?:string;schema?:string}
 type Operation<P,R>={params:P;data:R}
 export interface Operations {
@@ -14,7 +18,8 @@ export interface Operations {
  databases:Operation<{connection:string},string[]>
  objects:Operation<Scope,Entity[]>
  structure:Operation<Scope,Result>
- preview:Operation<Scope&{offset:number;run?:string},Result>
+ /** One page of a table: up to 1,000 rows, 50 by default. MongoDB takes no conditions. */
+ preview:Operation<Scope&{offset:number;limit:number;order?:Order;conditions?:Condition[];any?:boolean;run?:string},Result>
  query:Operation<Scope&{query:string;limit?:number;sort?:string;run?:string},Result>
  /** SQL only: one result per statement. */
  run:Operation<Scope&{query:string;run:string},Result[]>

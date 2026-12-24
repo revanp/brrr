@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const ROW_LIMIT: usize = 500;
+pub const PAGE_LIMIT: usize = 1000;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Settings {
@@ -58,6 +59,24 @@ pub struct RowEdit {
     pub before: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
+    /// Deletes the row that `before` describes.
+    #[serde(default)]
+    pub remove: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Order {
+    pub column: String,
+    #[serde(default)]
+    pub descending: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Condition {
+    pub column: String,
+    pub operator: String,
+    #[serde(default)]
+    pub values: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -87,6 +106,14 @@ pub struct Request {
     pub limit: usize,
     #[serde(default)]
     pub offset: i64,
+    /// How "preview" sorts and filters a table.
+    #[serde(default)]
+    pub order: Option<Order>,
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    /// Whether one matching condition is enough.
+    #[serde(default)]
+    pub any: bool,
     #[serde(default)]
     pub edits: Vec<RowEdit>,
     #[serde(default)]

@@ -49,17 +49,16 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
 export async function invoke(fn:Action[1]){
  try{await fn()}catch(e){app.toast(message(e))}
 }
-export function MenuRow({children,label,actions,style='tree-profile',group,onPointerDown}:{children:ReactNode;label:string;actions:Action[];style?:string;group?:string;onPointerDown?:(e:Press)=>void}){
- const ref=useRef<HTMLDivElement>(null),menu=useRef<HTMLDivElement>(null)
- const [point,set]=useState<[number,number]>()
+export function Menu({point,label,actions,close}:{point:[number,number];label:string;actions:Action[];close:()=>void}){
+ const menu=useRef<HTMLDivElement>(null),dismiss=useRef(close)
+ useLayoutEffect(()=>{dismiss.current=close})
  useLayoutEffect(()=>{
- if(!point||!menu.current)return
- const el=menu.current
+ const el=menu.current!
  el.showPopover()
  el.style.left=Math.max(6,Math.min(point[0]+2,innerWidth-el.offsetWidth-6))+'px'
  el.style.top=Math.max(6,Math.min(point[1]+2,innerHeight-el.offsetHeight-6))+'px'
  el.querySelector('button')?.focus()
- const close=()=>set(undefined)
+ const close=()=>dismiss.current()
  const onDown=(e:PointerEvent)=>{if(!el.contains(e.target as Node))close()}
  const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')close()}
  addEventListener('pointerdown',onDown,true)
@@ -72,14 +71,19 @@ export function MenuRow({children,label,actions,style='tree-profile',group,onPoi
  if(el.matches(':popover-open'))el.hidePopover()
  }
  },[point])
- return <div className={style} ref={ref} data-group={group} onPointerDown={onPointerDown} onContextMenu={e=>{if(actions.length){e.preventDefault();e.stopPropagation();set([e.clientX,e.clientY])}}}>{children}
- {!!actions.length&&<Tool title={'Actions for '+label} name="dots" onClick={()=>{const rect=ref.current!.getBoundingClientRect();set([rect.right-24,rect.bottom])}}/>}
- {point&&<div className="object-menu" ref={menu} popover="manual" onKeyDown={e=>{
+ return <div className="object-menu" ref={menu} popover="manual" onKeyDown={e=>{
  if(!['ArrowUp','ArrowDown'].includes(e.key))return
  e.preventDefault()
  const buttons=Array.from(e.currentTarget.querySelectorAll('button'))
  buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement)+buttons.length+(e.key==='ArrowUp'?-1:1))%buttons.length].focus()
- }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={/^(Drop|Remove|Empty) /.test(name)?'true':undefined} onClick={()=>{menu.current?.hidePopover();set(undefined);void invoke(fn)}}>{name}</button>)}</div>}</div>
+ }}><small>{label}</small>{actions.map(([name,fn])=><button key={name} data-danger={/^(Drop|Remove|Empty|Delete) /.test(name)?'true':undefined} onClick={()=>{menu.current?.hidePopover();close();void invoke(fn)}}>{name}</button>)}</div>
+}
+export function MenuRow({children,label,actions,style='tree-profile',group,onPointerDown}:{children:ReactNode;label:string;actions:Action[];style?:string;group?:string;onPointerDown?:(e:Press)=>void}){
+ const ref=useRef<HTMLDivElement>(null)
+ const [point,set]=useState<[number,number]>()
+ return <div className={style} ref={ref} data-group={group} onPointerDown={onPointerDown} onContextMenu={e=>{if(actions.length){e.preventDefault();e.stopPropagation();set([e.clientX,e.clientY])}}}>{children}
+ {!!actions.length&&<Tool title={'Actions for '+label} name="dots" onClick={()=>{const rect=ref.current!.getBoundingClientRect();set([rect.right-24,rect.bottom])}}/>}
+ {point&&<Menu point={point} label={label} actions={actions} close={()=>set(undefined)}/>}</div>
 }
 function Collapse({open,children}:{open:boolean;children:ReactNode}){
  return <div className="tree-collapse" data-open={open?'true':'false'}><div className="tree-collapse-inner"><div className="tree-children">{children}</div></div></div>
