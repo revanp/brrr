@@ -1,9 +1,10 @@
 use crate::ssh::SshTunnel;
+use crate::tls::{PgTls, TlsForwarder};
 use crate::types::{Request, Settings};
 use mongodb::options::{ClientOptions, Credential, ServerAddress, Tls, TlsOptions};
 use mongodb::Client as MongoClient;
 use mysql_async::prelude::Queryable;
-use mysql_async::{ClientIdentity, Opts, OptsBuilder, Pool as MysqlPool, SslOpts};
+use mysql_async::{ClientIdentity, Opts, OptsBuilder, Pool as MysqlPool, PoolConstraints, SslOpts};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::{ClientConfig, RootCertStore};
@@ -13,12 +14,11 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio_postgres::config::{Config as PgConfig, SslMode};
 use tokio_postgres::{Client as PgClient, NoTls};
-use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub enum Connection {
     Postgres {
         base_config: Box<PgConfig>,
-        tls: Option<Arc<ClientConfig>>,
+        tls: Option<PgTls>,
         slots: Arc<Semaphore>,
         default_db: String,
         tunnel: Option<SshTunnel>,
@@ -30,6 +30,8 @@ pub enum Connection {
     Mongo {
         client: MongoClient,
         tunnel: Option<SshTunnel>,
+        /// Kept for as long as the client needs it.
+        _forwarder: Option<TlsForwarder>,
     },
 }
 
@@ -134,17 +136,10 @@ pub(crate) fn pg_message(error: &tokio_postgres::Error) -> String {
     }
 }
 
-pub(crate) fn connect_pg_tls(tls: &Arc<ClientConfig>) -> MakeRustlsConnect {
-    MakeRustlsConnect::new(tls.as_ref().clone())
-}
-
-pub async fn connect_pg(
-    config: &PgConfig,
-    tls: Option<&Arc<ClientConfig>>,
-) -> Result<PgClient, String> {
-    if let Some(tls_cfg) = tls {
+pub async fn connect_pg(config: &PgConfig, tls: Option<&PgTls>) -> Result<PgClient, String> {
+    if let Some(tls) = tls {
         let (client, conn) = config
-            .connect(connect_pg_tls(tls_cfg))
+            .connect(tls.clone())
             .await
             .map_err(|e| pg_message(&e))?;
         tokio::spawn(async move {
@@ -162,6 +157,16 @@ pub async fn connect_pg(
 
 fn trim_brackets(host: &str) -> &str {
     host.trim_matches(|c| c == '[' || c == ']')
+}
+
+/// The name to expect in the server's certificate, when it isn't simply the address being dialled.
+/// A tunnel is dialled at 127.0.0.1, so there it has to be the host behind the tunnel.
+fn tls_name(settings: &Settings, target_host: &str) -> Option<String> {
+    let name = trim_brackets(settings.server_name.trim());
+    if !name.is_empty() {
+        return Some(name.to_string());
+    }
+    settings.ssh.then(|| trim_brackets(target_host).to_string())
 }
 
 pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String> {
@@ -195,11 +200,12 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 cfg
             };
 
+            let target_host = match config.get_hosts().first() {
+                Some(tokio_postgres::config::Host::Tcp(h)) => h.clone(),
+                _ => trim_brackets(&settings.host).to_string(),
+            };
+            let tls = tls.map(|tls| PgTls::new(&tls, tls_name(settings, &target_host)));
             let tunnel = if settings.ssh {
-                let target_host = match config.get_hosts().first() {
-                    Some(tokio_postgres::config::Host::Tcp(h)) => h.clone(),
-                    _ => trim_brackets(&settings.host).to_string(),
-                };
                 let target_port = config.get_ports().first().copied().unwrap_or(5432);
                 let tun = SshTunnel::start(settings, &target_host, target_port, timeout).await?;
                 let mut tun_cfg = PgConfig::new();
@@ -271,9 +277,9 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 b
             };
 
+            let opts = Opts::from(builder.clone());
+            let target_host = opts.ip_or_hostname().to_string();
             let tunnel = if settings.ssh {
-                let opts = Opts::from(builder.clone());
-                let target_host = opts.ip_or_hostname().to_string();
                 let target_port = opts.tcp_port();
                 let tun = SshTunnel::start(settings, &target_host, target_port, timeout).await?;
                 builder = builder.ip_or_hostname("127.0.0.1").tcp_port(tun.local_port);
@@ -282,19 +288,29 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 None
             };
 
+            // A connection string can ask for TLS as well.
+            let mut ssl = opts.ssl_opts().cloned();
             if settings.tls_mode == "verify" {
-                let mut ssl = SslOpts::default();
+                let mut verified = SslOpts::default();
                 if !settings.ca.is_empty() {
-                    ssl = ssl.with_root_certs(vec![PathBuf::from(&settings.ca).into()]);
+                    verified = verified.with_root_certs(vec![PathBuf::from(&settings.ca).into()]);
                 }
                 if !settings.cert.is_empty() && !settings.cert_key.is_empty() {
-                    ssl = ssl.with_client_identity(Some(ClientIdentity::new(
+                    verified = verified.with_client_identity(Some(ClientIdentity::new(
                         PathBuf::from(&settings.cert).into(),
                         PathBuf::from(&settings.cert_key).into(),
                     )));
                 }
-                builder = builder.ssl_opts(ssl);
+                ssl = Some(verified);
             }
+            if let (Some(ssl), Some(name)) = (&mut ssl, tls_name(settings, &target_host)) {
+                *ssl = ssl.clone().with_danger_tls_hostname_override(Some(name));
+            }
+            // Idle connections up to the minimum are kept, which saves signing in again for every query.
+            let limit = PoolConstraints::new(pool_size, pool_size).unwrap_or_default();
+            builder = builder
+                .ssl_opts(ssl)
+                .pool_opts(opts.pool_opts().clone().with_constraints(limit));
 
             let pool = MysqlPool::new(builder);
             let mut conn = tokio::time::timeout(timeout, pool.get_conn())
@@ -347,16 +363,14 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 o
             };
 
+            let (target_host, target_port) = match opts.hosts.first() {
+                Some(ServerAddress::Tcp { host, port }) => (host.clone(), port.unwrap_or(27017)),
+                _ => {
+                    let p = settings.port.parse().unwrap_or(27017);
+                    (trim_brackets(&settings.host).to_string(), p)
+                }
+            };
             let tunnel = if settings.ssh {
-                let (target_host, target_port) = match opts.hosts.first() {
-                    Some(ServerAddress::Tcp { host, port }) => {
-                        (host.clone(), port.unwrap_or(27017))
-                    }
-                    _ => {
-                        let p = settings.port.parse().unwrap_or(27017);
-                        (trim_brackets(&settings.host).to_string(), p)
-                    }
-                };
                 let tun = SshTunnel::start(settings, &target_host, target_port, timeout).await?;
                 opts.hosts = vec![ServerAddress::Tcp {
                     host: "127.0.0.1".to_string(),
@@ -378,6 +392,44 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 }
                 opts.tls = Some(Tls::Enabled(tls_opts));
             }
+            let forwarder = match (tls_name(settings, &target_host), &opts.tls) {
+                (Some(name), Some(Tls::Enabled(wanted)))
+                    if wanted.allow_invalid_certificates != Some(true) =>
+                {
+                    // A connection string can ask for TLS too, with its own files.
+                    let config = match tls {
+                        Some(config) => config,
+                        None => {
+                            let file = |path: &Option<PathBuf>| {
+                                path.as_ref()
+                                    .map_or(String::new(), |p| p.display().to_string())
+                            };
+                            let from_uri = Settings {
+                                tls_mode: "verify".into(),
+                                ca: file(&wanted.ca_file_path),
+                                cert: file(&wanted.cert_key_file_path),
+                                cert_key: file(&wanted.cert_key_file_path),
+                                ..Default::default()
+                            };
+                            build_rustls_config(&from_uri)?.ok_or("TLS is not set up")?
+                        }
+                    };
+                    let address = match &tunnel {
+                        Some(tunnel) => ("127.0.0.1".to_string(), tunnel.local_port),
+                        None => (target_host, target_port),
+                    };
+                    Some(TlsForwarder::start(config, &name, address, timeout).await?)
+                }
+                _ => None,
+            };
+            if let Some(forwarder) = &forwarder {
+                opts.hosts = vec![ServerAddress::Tcp {
+                    host: "127.0.0.1".to_string(),
+                    port: Some(forwarder.local_port),
+                }];
+                opts.direct_connection = Some(true);
+                opts.tls = Some(Tls::Disabled);
+            }
             if settings.pool > 0 {
                 opts.max_pool_size = Some(pool_size as u32);
             }
@@ -391,7 +443,11 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 .await
                 .map_err(|e| e.to_string())?;
 
-            Ok(Connection::Mongo { client, tunnel })
+            Ok(Connection::Mongo {
+                client,
+                tunnel,
+                _forwarder: forwarder,
+            })
         }
         _ => Err("unsupported database driver".to_string()),
     }

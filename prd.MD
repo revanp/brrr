@@ -116,7 +116,7 @@ Edit data dan perubahan pada tabel yang sudah ada ditinjau sebelum dijalankan. P
 | EDT-2 | Tinjauan menampilkan nilai sebelum/sesudah dan pratinjau SQL, lalu meminta konfirmasi eksplisit. |
 | EDT-3 | Update memerlukan primary key. Edit dan impor di MySQL memerlukan InnoDB. |
 | EDT-4 | Semua perubahan berjalan dalam satu transaksi. Bila satu pernyataan tidak mengubah tepat satu baris, seluruh batch di-rollback. |
-| EDT-5 | Tambah/ubah dokumen MongoDB menyiapkan command di tab baru untuk ditinjau dan dijalankan pengguna. Perubahan mengganti seluruh dokumen dan hanya mencocokkan `_id`; lihat bagian 8. |
+| EDT-5 | Tambah/ubah dokumen MongoDB menyiapkan command di tab baru untuk ditinjau dan dijalankan pengguna. Di v0.3.1 perubahan mengganti seluruh dokumen dan hanya mencocokkan `_id`; di v0.4 dokumen asli juga dicocokkan. |
 
 ### 4.6 Struktur dan pemeliharaan tabel
 
@@ -222,9 +222,6 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 
 | Prioritas | Celah | Dampak | Bukti |
 | --- | --- | --- | --- |
-| P1 | Isian **Server name** tidak dipakai engine. | Verifikasi TLS memakai host koneksi. Lewat SSH, host itu `127.0.0.1`, sehingga TLS + SSH gagal kecuali sertifikat mencakup alamat tersebut. | Kode |
-| P1 | **Max connections** divalidasi tetapi tidak diterapkan ke pool MySQL. | Pengaturan pengguna diabaikan. | Kode |
-| P1 | **Edit document** MongoDB mengganti seluruh dokumen dan hanya mencocokkan `_id`. Angkanya juga melewati JSON biasa. | Perubahan orang lain bisa tertimpa tanpa peringatan. Tipe angka bisa berubah, dan bilangan di atas 2^53 bisa kehilangan presisi. | Kode |
 | P2 | Tidak ada tombol hapus baris SQL atau cara mengisi `NULL` pada sel yang sudah berisi. | Pengguna harus menulis SQL manual. | Kode |
 | P2 | Pratinjau tabel per halaman tidak memakai `ORDER BY`. | Baris bisa terulang atau terlewat saat berpindah halaman. | Kode |
 | P2 | Menutup tab query atau aplikasi tidak memperingatkan soal teks yang belum disimpan. | Query yang sedang ditulis bisa hilang. | Kode |
@@ -238,6 +235,9 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 - Tipe kolom tampil di header. Di PostgreSQL, hanya untuk eksekusi berisi satu pernyataan.
 - Query bisa dihentikan di server, dan query yang melewati 30 detik ikut dihentikan. Database command MongoDB belum bisa dihentikan.
 - Tes integrasi untuk ketiga engine dan perancang tabel tersedia di CI.
+- **Server name** dipakai di ketiga engine. Lewat SSH, nama bawaannya adalah host database, bukan `127.0.0.1`.
+- **Max connections** berlaku di MySQL.
+- **Edit document** MongoDB menolak menyimpan bila dokumen sudah berubah, dan tipe angka tetap utuh. Angka di atas 2^53 juga tampil utuh.
 
 **Celah v0.2.0 yang sudah ditutup** (semuanya dirilis di v0.3.0)
 

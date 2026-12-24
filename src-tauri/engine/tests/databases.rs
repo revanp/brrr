@@ -333,6 +333,65 @@ async fn result_columns_have_types() {
 
 #[tokio::test]
 #[ignore = "needs a database"]
+async fn mysql_keeps_to_the_connection_limit() {
+    let server = Arc::new(Server::new());
+    let uri =
+        std::env::var("BRRR_TEST_MYSQL").unwrap_or("mysql://root:brrr@127.0.0.1:53306/brrr".into());
+    let send = |request: Value| {
+        let server = server.clone();
+        async move {
+            server
+                .handle(serde_json::from_value(request).unwrap())
+                .await
+        }
+    };
+    send(json!({"action": "connect", "connection": "test", "driver": "mysql", "uri": uri, "settings": {"pool": 2}}))
+        .await
+        .unwrap();
+    let start = Instant::now();
+    let sleep = |n: u8| {
+        send(
+            json!({"action": "run", "run": n.to_string(), "connection": "test", "database": "brrr", "query": "SELECT SLEEP(0.6)"}),
+        )
+    };
+    let (a, b, c) = tokio::join!(sleep(1), sleep(2), sleep(3));
+    assert!(a.is_ok() && b.is_ok() && c.is_ok());
+    // The third query has to wait for one of the first two.
+    assert!(start.elapsed() > Duration::from_millis(1100));
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn mongo_edits_keep_types_and_other_peoples_changes() {
+    let db = Db::open("mongo").await;
+    let command = |command: String| db.send(json!({"action": "command", "query": command}));
+    let reply = |result: Value| -> Value {
+        serde_json::from_str(result["rows"][0][0].as_str().unwrap()).unwrap()
+    };
+    let _ = command(json!({"drop": "typed"}).to_string()).await;
+    command(r#"{"insert":"typed","documents":[{"_id":{"$numberLong":"9007199254740993"},"z":{"$numberLong":"5"},"whole":2.0,"name":"a"}]}"#.into())
+        .await
+        .unwrap();
+    let page = db
+        .send(json!({"action": "preview", "object": "typed"}))
+        .await
+        .unwrap();
+    let shown = page["rows"][0][0].as_str().unwrap();
+    let edit = db
+        .send(json!({"action": "editDocument", "object": "typed", "query": shown}))
+        .await
+        .unwrap();
+    let edit = edit.as_str().unwrap();
+    let mine = edit.replacen(r#""name": "a""#, r#""name": "mine""#, 1);
+    assert_eq!(reply(command(mine.clone()).await.unwrap())["nModified"], 1);
+    let kept = json!({"count": "typed", "query": {"z": {"$type": "long"}, "whole": {"$type": "double"}, "name": "mine"}});
+    assert_eq!(reply(command(kept.to_string()).await.unwrap())["n"], 1);
+    // The document no longer is what `edit` was made from.
+    assert_eq!(reply(command(mine).await.unwrap())["n"], 0);
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
 async fn mongo_finds_pages_and_cancels() {
     let db = Db::open("mongo").await;
     let command =

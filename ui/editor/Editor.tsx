@@ -83,7 +83,8 @@ import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
-import {ask,mac,message} from '../api'
+import {ask,get,mac,message} from '../api'
+import {indent} from './json'
 import {run} from './run'
 
 function updatePosition(t:Tab,s:EditorState){
@@ -95,11 +96,11 @@ export function download(text:string,name:string){
  link.href=URL.createObjectURL(new Blob([text]));link.download=name;link.click()
  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
-export function documentCommand(tab:Tab,doc?:Record<string,unknown>){
- const name=tab.object?.name
- const command=doc?{update:name,updates:[{q:{_id:{$eq:doc._id}},u:doc,multi:false}]}:{insert:name,documents:[{}]}
- const t=app.add(tab.profile,tab.database,tab.object,JSON.stringify(command,null,2),doc?'Edit document':'Add document')
- t.operation='command'
+function command(tab:Tab,text:string,label:string){app.add(tab.profile,tab.database,tab.object,text,label).operation='command'}
+export function addDocument(tab:Tab){command(tab,JSON.stringify({insert:tab.object?.name,documents:[{}]},null,2),'Add document')}
+/** `shown` is the document as the engine sent it, because parsing it would round large numbers. */
+export async function editDocument(tab:Tab,shown:string){
+ try{command(tab,await get('editDocument',{...tab.scope,query:shown}),'Edit document')}catch(e){app.toast(message(e))}
 }
 
 export function Code({driver,text}:{driver:Driver;text:string}){
@@ -138,14 +139,14 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  const text=()=>view.current!.state.doc.toString()
  function reformat(){
  try{
- const value=t.mongo?JSON.stringify(JSON.parse(text()),null,2):format(text(),{language:t.profile.driver==='mysql'?'mysql':'postgresql',keywordCase:'upper'})
+ const value=t.mongo?indent(text()):format(text(),{language:t.profile.driver==='mysql'?'mysql':'postgresql',keywordCase:'upper'})
  view.current!.dispatch({changes:{from:0,to:text().length,insert:value}})
  }catch(e){app.toast(message(e))}
  }
  return <div className="editor-panel"><Tabs/><div className="editor-toolbar">
  <div className="crumbs"><Icon name="database"/><strong id="database-name">{app.alias(t.profile,t.database)||'Select a database'}</strong><Icon name="chevron"/><span id="schema">{[t.object?.schema,t.browser&&t.object?.name].filter(Boolean).join(' / ')}</span></div>
  <div className="toolbar-actions">
- {t.mongo&&<>{t.object&&<button id="newDocument" onClick={()=>documentCommand(t)}>＋ Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
+ {t.mongo&&<>{t.object&&<button id="newDocument" onClick={()=>addDocument(t)}>＋ Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
  <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>

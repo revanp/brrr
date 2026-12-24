@@ -1005,6 +1005,30 @@ async fn handle_mongo(client: &MongoClient, req: &Request) -> Result<Value, Stri
             let filter: Document = parse_extjson_doc(&req.query)?;
             Ok(json!(mongo_documents(client, req, filter).await?))
         }
+        "editDocument" => {
+            let shown = parse_extjson_doc(&req.query)?;
+            let id = shown.get("_id").ok_or("this document has no _id")?;
+            let document = client
+                .database(&req.database)
+                .collection::<Document>(&req.object)
+                .find_one(doc! { "_id": { "$eq": id.clone() } })
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("this document isn't on the server anymore")?;
+            let id = json_for_editing(Bson::from(doc! { "$eq": id.clone() }));
+            let document = json_for_editing(Bson::Document(document));
+            // Replaces the document only if it is still exactly what was read here.
+            let command = json!({
+                "update": req.object,
+                "updates": [{
+                    "u": document,
+                    "q": { "_id": id, "$expr": { "$eq": ["$$ROOT", { "$literal": document }] } },
+                    "multi": false,
+                }],
+            });
+            let text = serde_json::to_string_pretty(&command).map_err(|e| e.to_string())?;
+            Ok(Value::String(text))
+        }
         "command" => {
             if req.database.is_empty() {
                 return Err("select a MongoDB database first".to_string());
@@ -1018,7 +1042,7 @@ async fn handle_mongo(client: &MongoClient, req: &Request) -> Result<Value, Stri
                 .run_command(command)
                 .await
                 .map_err(|e| e.to_string())?;
-            let json_str = serde_json::to_string(&Bson::Document(raw).into_relaxed_extjson())
+            let json_str = serde_json::to_string(&json_for_reading(Bson::Document(raw)))
                 .map_err(|e| e.to_string())?;
             let mut out = QueryResult::empty(vec!["Document".to_string()]);
             out.rows.push(vec![Value::String(json_str)]);
@@ -1030,6 +1054,31 @@ async fn handle_mongo(client: &MongoClient, req: &Request) -> Result<Value, Stri
         }
         _ => Err("unknown operation".to_string()),
     }
+}
+
+/// Readable extended JSON, where 64-bit integers that `wrap` picks keep their type.
+fn extended_json(value: Bson, wrap: fn(i64) -> bool) -> Value {
+    match value {
+        Bson::Int64(v) if wrap(v) => json!({ "$numberLong": v.to_string() }),
+        Bson::Array(items) => items.into_iter().map(|v| extended_json(v, wrap)).collect(),
+        Bson::Document(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k, extended_json(v, wrap)))
+                .collect(),
+        ),
+        other => other.into_relaxed_extjson(),
+    }
+}
+
+/// The UI reads numbers as doubles, which are only exact up to 2^53.
+fn json_for_reading(value: Bson) -> Value {
+    extended_json(value, |v| v.unsigned_abs() > (1 << 53) - 1)
+}
+
+/// Sent back as text, where a small plain number would become a 32-bit integer.
+fn json_for_editing(value: Bson) -> Value {
+    extended_json(value, |v| i32::try_from(v).is_ok())
 }
 
 fn parse_extjson_doc(raw: &str) -> Result<Document, String> {
@@ -1074,7 +1123,7 @@ async fn mongo_documents(
             out.more = true;
             break;
         }
-        let json_str = serde_json::to_string(&Bson::Document(doc).into_relaxed_extjson())
+        let json_str = serde_json::to_string(&json_for_reading(Bson::Document(doc)))
             .map_err(|e| e.to_string())?;
         out.rows.push(vec![Value::String(json_str)]);
     }
@@ -1084,6 +1133,18 @@ async fn mongo_documents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_a_document_keeps_every_number_type() {
+        let original = doc! {
+            "z": 5_i32, "long": 5_i64, "huge": 9_007_199_254_740_993_i64, "whole": 5.0, "a": [1_i64, { "deep": 2.0 }],
+        };
+        let text = json_for_editing(Bson::Document(original.clone())).to_string();
+        assert_eq!(parse_extjson_doc(&text).unwrap(), original);
+        let shown = json_for_reading(Bson::Document(original));
+        assert_eq!(shown["long"], json!(5));
+        assert_eq!(shown["huge"], json!({ "$numberLong": "9007199254740993" }));
+    }
 
     #[test]
     fn pg_params_are_sent_as_text_for_any_column_type() {

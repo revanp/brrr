@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {observer} from 'mobx-react-lite'
 import {Tool} from '../Icon'
-import {documentCommand} from '../editor/Editor'
+import {editDocument} from '../editor/Editor'
 import type {Tab} from '../workspace/model'
 import {display} from './data'
 
@@ -19,6 +19,6 @@ export const Inspector=observer(function Inspector({t,doc,count}:{t:Tab;doc:Reco
  <div className="bar">{['Fields','JSON',...(t.mongo?['Tree']:[])].map(m=><button className={mode===m?'current':''} key={m} onClick={()=>set(m)}>{m}</button>)}</div>
  {mode==='JSON'?<pre>{text}</pre>:mode==='Tree'?<Tree name="Document" value={doc}/>:Object.entries(doc).map(([k,v])=><div key={k}><small>{k}</small><pre>{display(v)}</pre></div>)}
  <button className="button" onClick={()=>navigator.clipboard.writeText(text)}>Copy JSON</button>
- {t.mongo&&Object.hasOwn(doc,'_id')&&t.operation!=='command'&&<button className="button" onClick={()=>documentCommand(t,doc)}>Edit document</button>}
+ {t.mongo&&Object.hasOwn(doc,'_id')&&t.operation!=='command'&&<button className="button" onClick={()=>void editDocument(t,String(t.result!.rows[t.index][0]))}>Edit document</button>}
  </aside>
 })
