@@ -43,7 +43,7 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to 
 - Use **Preferences** to choose Light, Dark or System, adjust the editor and change grid density. Drag the divider above Results to resize the editor.
 - **Run** executes the selection or the whole editor. A run with several statements shows each result in its own tab, and single queries show column types under the names. Each result holds up to 500 rows. **Stop** (**⌘ .** or **Ctrl .**) ends a running query on the server, and closing its tab does too. PostgreSQL undoes everything in that run unless it committed in between; on MySQL, statements that already finished keep their changes. A MongoDB command can't be stopped, so Brrr only stops waiting for it.
 - Select a table in Explorer and double-click a cell to stage an edit. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch.
-- Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it.
+- Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it. **Edit document** loads the latest version and saves only if nobody changed the document in the meantime.
 - Use **Compare** to save a checkpoint, rerun a query in the same tab, then compare loaded rows by a unique column. Open **Schema diagram** from the command palette to see tables and relationships in the selected schema.
 
 ## Manage connections and tables
@@ -90,7 +90,7 @@ Click **Test connection**, then **Save & connect**. Click a database in the expl
 ### Connection options
 
 - **Connect through SSH** — Enter the SSH host, port, and user. Authenticate with a password or a private key file and optional passphrase. Supply a trusted `SHA256:…` host key fingerprint or use an existing entry in `~/.ssh/known_hosts`. The database address must be reachable from the SSH server.
-- **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
+- **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host, also through SSH. Set **Server name** when the certificate is issued for another name, for example when you connect by IP address. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined. For MongoDB, both SSH with TLS and a server name connect to that one server only, not to the rest of its replica set.
 - **Limits** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
 
 Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names, driver types and folder names are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.

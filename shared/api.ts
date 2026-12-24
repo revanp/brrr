@@ -21,6 +21,8 @@ export interface Operations {
  /** Stops the request that was sent with the same `run`. False when it had already ended. */
  cancel:Operation<{run:string},boolean>
  command:Operations['query']
+ /** MongoDB only: takes a document as it was shown and returns the command that edits it. */
+ editDocument:Operation<Scope&{query:string},string>
  plan:Operation<Scope&{edits:Edit[]},string>
  apply:Operation<Scope&{edits:Edit[]},null>
  indexes:Operation<Scope,Result>

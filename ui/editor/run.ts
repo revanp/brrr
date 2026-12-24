@@ -1,5 +1,6 @@
 import { ask,get } from '../api'
 import { app,type Tab } from '../workspace/model'
+import { writeProblem } from '../results/data'
 
 export async function run(t:Tab,query:string){
  query=query.trim()
@@ -15,6 +16,7 @@ export async function run(t:Tab,query:string){
  if(t.mongo)t.browser=false
  t.index=0
  await t.execute(run=>t.mongo?get(operation,{...t.scope,query,sort,limit,run}):get('run',{...t.scope,query,run}))
+ if(operation==='command'&&t.mongo&&t.result)t.error=writeProblem(query,String(t.result.rows[0][0]))??''
  if(!t.error)app.guideStep('query')
  entry.status=(t.stopped?'Stopped':t.error?'Failed':'Completed')+' · '+t.elapsed+' ms'
 }

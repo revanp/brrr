@@ -98,7 +98,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres',initialFolder
  {field('fingerprint','Host key fingerprint',{placeholder:'Optional',hint:'If blank, the server must be listed in ~/.ssh/known_hosts.'})}</fieldset></div></Fold>
  <Fold title="Secure connection" note={tls?'On':'Require TLS and check the server’s certificate'} open={defaults.tlsMode==='verify'}><div>
  <label className="toggle"><input type="checkbox" checked={tls} onChange={e=>setTLS(e.target.checked)}/>Require TLS and verify the server</label>
- <fieldset hidden={!tls} disabled={!tls}>{field('ca','CA certificate',{placeholder:'Optional',hint:'Only if your provider gave you one.'})}{field('serverName','Server name',{placeholder:'Optional'})}{field('cert','Client certificate',{placeholder:'Optional'})}{field('certKey','Client private key',{placeholder:'Optional'})}</fieldset></div></Fold>
+ <fieldset hidden={!tls} disabled={!tls}>{field('ca','CA certificate',{placeholder:'Optional',hint:'Only if your provider gave you one.'})}{field('serverName','Server name',{placeholder:'Optional',hint:'Only if the certificate names something other than the host.'})}{field('cert','Client certificate',{placeholder:'Optional'})}{field('certKey','Client private key',{placeholder:'Optional'})}</fieldset></div></Fold>
  <Fold title="Limits" note="Timeout and number of connections"><div className="pair">{field('timeout','Timeout (seconds)',{required:true,initial:'10',type:'number'})}{field('pool','Max connections',{required:true,initial:'4',type:'number'})}</div></Fold></div>
  </div>
  <div id="form-feedback" data-tone={feedback?.tone} role="status">{feedback&&<><strong>{feedback.text}</strong>{feedback.detail&&<Fold title="Technical details"><code>{feedback.detail}</code></Fold>}</>}</div>

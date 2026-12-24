@@ -2,7 +2,7 @@ import {useState,useMemo,useEffect} from 'react'
 import {observer} from 'mobx-react-lite'
 import {app,type Tab} from '../workspace/model'
 import {api,message} from '../api'
-import {documentCommand,download} from '../editor/Editor'
+import {addDocument,download} from '../editor/Editor'
 import {Icon,Tool} from '../Icon'
 import {edits,documents,display,record} from './data'
 import {Grid} from './Grid'
@@ -37,7 +37,7 @@ export const Results=observer(function Results({t}:{t:Tab}){
  :unmatched?<div className="state no-rows"><strong>No rows match your filter</strong>Only the {count} loaded rows are searched.<button className="button" id="clearFilter" onClick={()=>t.filter=''}>Clear filter</button></div>
  :count?null
  :t.browser?<div className="state no-rows"><strong>This {kind} is empty</strong>{t.editable?'Add the first row to get going.':mongo?'Add the first document to get going.':'There’s nothing to show yet.'}
- {t.editable&&<button className="button primary" id="firstRow" onClick={add}>＋ Add row</button>}{mongo&&<button className="button primary" id="firstDocument" onClick={()=>documentCommand(t)}>＋ Add document</button>}</div>
+ {t.editable&&<button className="button primary" id="firstRow" onClick={add}>＋ Add row</button>}{mongo&&<button className="button primary" id="firstDocument" onClick={()=>addDocument(t)}>＋ Add document</button>}</div>
  :<div className="state no-rows"><strong>{mongo?'No documents':'No rows'} matched</strong>The query ran fine, it just didn’t find anything.</div>
  const status=t.loading?'Working…':t.error?t.stopped?'Stopped':'Query failed':!result?'Ready':!result.columns?.length?(result.affected??0)+' rows affected':'Returned '+count+' rows'+(t.elapsed?' · '+t.elapsed+' ms':'')+(result.more?' · More available':'')+(t.affected?' · '+t.affected+' rows affected':'')
  return <section className="result-panel" aria-label="Query results"><div className="result-bar"><div className="result-tabs">

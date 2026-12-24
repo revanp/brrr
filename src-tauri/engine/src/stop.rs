@@ -1,9 +1,9 @@
-use crate::connection::{connect_pg_tls, pg_message};
+use crate::connection::pg_message;
+use crate::tls::PgTls;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn as MysqlConn, Opts};
-use rustls::ClientConfig;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::{CancelToken, NoTls};
@@ -17,7 +17,7 @@ const MYSQL_INTERRUPTED: u16 = 1317;
 pub enum Stop {
     Postgres {
         token: CancelToken,
-        tls: Option<Arc<ClientConfig>>,
+        tls: Option<PgTls>,
     },
     Mysql {
         opts: Opts,
@@ -96,7 +96,7 @@ impl Stop {
     async fn request(&self) -> Result<(), String> {
         match self {
             Self::Postgres { token, tls } => match tls {
-                Some(tls) => token.cancel_query(connect_pg_tls(tls)).await,
+                Some(tls) => token.cancel_query(tls.clone()).await,
                 None => token.cancel_query(NoTls).await,
             }
             .map_err(|e| pg_message(&e)),

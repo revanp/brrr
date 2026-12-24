@@ -3,6 +3,7 @@ pub mod profiles;
 pub mod server;
 pub mod ssh;
 pub mod stop;
+pub mod tls;
 pub mod types;
 pub mod workspace;
 
