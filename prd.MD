@@ -246,6 +246,33 @@ Kedua perbaikan P0 kini memiliki unit test, tetapi repo belum memiliki tes integ
 
 ## 9. Peta jalan [Usulan]
 
+### Cakupan v0.4
+
+Tema: nyaman dipakai tiap hari. Isinya seluruh Tahap 1 dan Tahap 2, termasuk koneksi SQLite dan CSV. Butir Tahap 3 tidak masuk v0.4. Urutan pengerjaan: jalur eksekusi query bersama tes integrasi, celah P1 lain, tab tabel, SQLite, CSV, query tersimpan, lalu autocomplete.
+
+**Tab tabel.** Pilihan jumlah baris, sort lewat header, dan perbaikan filter diminta pemilik produk. Rinciannya masih usulan:
+
+- Tabel dibuka dengan 50 baris. Pilihannya 5, 10, 50, 100, 500, dan 1.000 baris per halaman. Batas 500 baris di editor query tidak berubah.
+- Klik header mengurutkan naik, lalu turun, lalu kembali ke urutan awal. Pengurutan dijalankan server atas seluruh tabel. Primary key ditambahkan sebagai pengurut terakhir agar halaman stabil.
+- Filter berupa baris kondisi: kolom, operator, nilai. Kondisi digabung dengan AND atau OR, dan operator mengikuti tipe kolom (`=`, `≠`, `<`, `>`, antara, berisi, diawali, salah satu dari, kosong, tidak kosong).
+- Nilai filter dikirim sebagai parameter, tidak disambung ke teks SQL. Nama kolom dicocokkan dengan struktur tabel dan operator dengan daftar tetap.
+- Kolom tidak dibungkus fungsi bila tidak perlu, supaya indeks tetap bisa dipakai. Filter dijalankan saat Apply atau Enter, bukan setiap ketikan.
+- Halaman berikutnya dideteksi dengan mengambil satu baris lebih, tanpa `COUNT(*)` otomatis.
+- Mengubah sort, filter, atau jumlah baris kembali ke halaman pertama, dan terkunci selama ada draf edit.
+
+**SQLite.** Koneksi berupa berkas, tanpa host, SSH, TLS, atau kata sandi. Cakupan v0.4: membuka berkas yang ada, menjelajah, query, edit data dengan tinjauan, dan melihat struktur. Perancang tabel untuk SQLite menyusul, karena `ALTER TABLE` SQLite terbatas.
+
+**CSV.** Koneksi berupa satu berkas atau satu folder; setiap berkas menjadi satu tabel. Isinya dimuat ke SQLite sementara, sehingga bisa di-query dengan SQL, termasuk `JOIN` antarberkas. Pemisah, header, dan tipe kolom dideteksi dan bisa diubah. Koneksi ini baca-saja (diputuskan 24 Desember 2026): berkas asli tidak pernah diubah, dan Refresh memuat ulang isinya.
+
+**Query tersimpan.** Kebutuhan menyimpan query berulang, misalnya untuk laporan, sebagai berkas `.sql` sudah diputuskan pemilik produk. Rincian berikut masih usulan:
+
+- `Ctrl/⌘ + S` menyimpan query dengan nama. Menyimpan lagi memperbarui berkas yang sama.
+- Query tampil dalam grup **Queries** di bawah database-nya, seperti di Navicat. Dari sana query bisa dibuka, diganti namanya, dan dihapus.
+- Membuka query tersimpan tidak langsung menjalankannya.
+- Setiap query adalah berkas teks biasa di folder data aplikasi (`.sql`, atau `.json` untuk MongoDB), dengan izin `0600` di sistem Unix. Berkas bisa dibuka dengan aplikasi lain.
+- Hanya teks yang disimpan pengguna yang ditulis ke disk. Hasil query dan riwayat tidak ikut disimpan.
+- Menutup tab atau aplikasi dengan teks yang belum disimpan menawarkan Save, Don't save, atau Cancel.
+
 **Tahap 1: perbaiki yang dijanjikan**
 
 - Tutup semua celah P1 di bagian 8. Celah P0 sudah selesai di v0.3.0.
@@ -257,14 +284,16 @@ Kedua perbaikan P0 kini memiliki unit test, tetapi repo belum memiliki tes integ
 - Hapus baris dan set `NULL`, melalui tinjauan yang sama.
 - Tampilkan beberapa hasil query secara terpisah, beserta tipe kolomnya.
 - Autocomplete tabel dan kolom di editor.
-- Peringatkan sebelum membuang teks query yang belum disimpan.
+- Query tersimpan, termasuk peringatan sebelum membuang teks yang belum disimpan.
+- Pilihan jumlah baris, filter, dan sort di server pada tab tabel, bukan hanya pada baris yang sudah dimuat.
+- Koneksi SQLite dan CSV.
 - Urutan baris yang stabil pada pratinjau tabel.
 
 **Tahap 3: perluas**
 
+- Mode baca-saja per koneksi, misalnya untuk produksi. Pembatasan ditegakkan di engine.
+- Salin baris sebagai INSERT, JSON, atau CSV.
 - Pulihkan tab setelah aplikasi dibuka ulang.
-- Mode baca-saja per koneksi, misalnya untuk produksi.
-- Query tersimpan.
 - Ekspor JSON dan ekspor hasil penuh.
 
 **Tahap 4: mendekati cakupan Navicat Premium**
@@ -288,6 +317,20 @@ Urutan dan rinciannya belum ditetapkan.
 - [ ] `SELECT` pada tabel berisi satu juta baris mengembalikan 500 baris tanpa memuat seluruh hasil ke memori.
 - [ ] Tes integrasi untuk skenario di atas berjalan di CI.
 
+**Tab tabel, SQLite, dan CSV (v0.4)**
+
+- [ ] Tabel dibuka dengan 50 baris, dan setiap pilihan jumlah baris mengembalikan jumlah yang benar.
+- [ ] Sort dan filter berlaku atas seluruh tabel, dan berpindah halaman tidak mengulang atau melewatkan baris selama data tidak berubah dan tabel memiliki primary key.
+- [ ] Nilai filter berisi tanda kutip atau potongan SQL diperlakukan sebagai data biasa.
+- [ ] Berkas SQLite bisa dibuka, di-query, dan diedit dengan jaminan transaksi yang sama seperti EDT-4.
+- [ ] Berkas CSV bisa di-query dan digabung dengan `JOIN`, dan berkas aslinya tidak berubah.
+
+**Query tersimpan (v0.4)**
+
+- [ ] Query yang disimpan muncul lagi di bawah database yang sama setelah aplikasi dibuka ulang.
+- [ ] Menyimpan ulang memperbarui berkas yang sama, dan nama yang sudah dipakai tidak tertimpa tanpa konfirmasi.
+- [ ] Menutup tab atau aplikasi tidak membuang teks yang belum disimpan tanpa konfirmasi.
+
 ## 11. Ukuran keberhasilan [Usulan]
 
 Kode tidak memuat telemetri, jadi ukuran berikut memakai sumber yang sudah ada:
@@ -301,7 +344,7 @@ Target angka perlu ditetapkan pemilik produk.
 ## 12. Pertanyaan terbuka
 
 1. Siapa pengguna utama: developer individu, atau tim yang mengakses produksi? Jawabannya menentukan prioritas mode baca-saja.
-2. Apakah riwayat dan tab boleh disimpan ke disk, mengingat isinya bisa sensitif?
+2. Query yang disimpan pengguna boleh ditulis ke disk (diputuskan 24 Desember 2026). Apakah riwayat dan tab yang belum disimpan juga boleh, mengingat isinya bisa sensitif?
 3. Apakah batas 500 baris tetap berlaku untuk ekspor?
 4. Apakah MongoDB perlu setara dengan SQL untuk edit, indeks, dan impor?
 5. Apakah telemetri opt-in dapat diterima?
