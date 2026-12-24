@@ -1,23 +1,32 @@
 use crate::connection::{connect_pg, open, pg_message, Connection};
+use crate::stop::{is_plain_read, Stop, StopSlot};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
 use bytes::BytesMut;
 use futures_util::TryStreamExt;
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::Client as MongoClient;
+use mysql_async::consts::{ColumnFlags, ColumnType};
 use mysql_async::prelude::*;
-use mysql_async::{Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
+use mysql_async::{Column as MysqlColumn, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::RwLock;
-use tokio_postgres::types::{to_sql_checked, Format, IsNull, ToSql, Type};
+use tokio::sync::{Notify, RwLock};
+use tokio_postgres::types::{to_sql_checked, Format, IsNull, Kind, ToSql, Type};
 use tokio_postgres::{Client as PgClient, Row as PgRow, SimpleQueryMessage};
+
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+const UNFINISHED: &str =
+    "database request timed out. The server may still finish it, so check before you try again.";
+const UNFINISHED_STOP: &str =
+    "Brrr stopped waiting, but the server may still finish this. Check before you try again.";
 
 #[derive(Default)]
 pub struct Server {
     connections: RwLock<HashMap<String, Arc<Connection>>>,
+    runs: Mutex<HashMap<String, Arc<Notify>>>,
 }
 
 impl Server {
@@ -26,17 +35,75 @@ impl Server {
     }
 
     pub async fn handle(&self, req: Request) -> Result<Value, String> {
-        let connecting = matches!(req.action.as_str(), "test" | "connect");
-        let result = tokio::time::timeout(Duration::from_secs(30), self.dispatch(req)).await;
-        match result {
-            Ok(inner) => inner,
-            Err(_) if connecting => Err("database request timed out".to_string()),
-            // Nothing cancels the statement, so the server can still complete it.
-            Err(_) => Err("database request timed out. The server may still finish it, so check before you try again.".to_string()),
+        if req.action == "cancel" {
+            let run = self.runs.lock().unwrap().get(&req.run).cloned();
+            if let Some(run) = &run {
+                run.notify_one();
+            }
+            return Ok(Value::Bool(run.is_some()));
         }
+        let connecting = matches!(req.action.as_str(), "test" | "connect");
+        if req.run.is_empty() {
+            let slot = StopSlot::default();
+            return match tokio::time::timeout(TIME_LIMIT, self.dispatch(req, &slot)).await {
+                Ok(inner) => inner,
+                Err(_) if connecting => Err("database request timed out".to_string()),
+                // Nothing cancels the statement, so the server can still complete it.
+                Err(_) => Err(UNFINISHED.to_string()),
+            };
+        }
+
+        let id = req.run.clone();
+        let cancelled = Arc::new(Notify::new());
+        self.runs
+            .lock()
+            .unwrap()
+            .insert(id.clone(), cancelled.clone());
+        let result = self.run_until(req, &cancelled).await;
+        self.runs.lock().unwrap().remove(&id);
+        result
     }
 
-    async fn dispatch(&self, req: Request) -> Result<Value, String> {
+    /// Runs a request until it finishes, is cancelled or takes too long. The last two also stop it on the server.
+    async fn run_until(&self, req: Request, cancelled: &Notify) -> Result<Value, String> {
+        let slot = StopSlot::default();
+        let command = req.action == "command";
+        let mut work = std::pin::pin!(self.dispatch(req, &slot));
+        let timed_out = tokio::select! {
+            result = &mut work => return result,
+            _ = cancelled.notified() => false,
+            _ = tokio::time::sleep(TIME_LIMIT) => true,
+        };
+        let stop = slot.lock().unwrap().clone();
+        let mysql = matches!(stop, Some(Stop::Mysql { .. }));
+        if let Some(stop) = stop {
+            // The outcome decides what to report: the statement may have finished just before this.
+            let ended = match stop.send().await {
+                Ok(()) => tokio::time::timeout(Duration::from_secs(3), &mut work).await,
+                Err(_) => return Err(UNFINISHED_STOP.to_string()),
+            };
+            match ended {
+                Ok(Ok(value)) => return Ok(value),
+                Ok(Err(_)) => {}
+                Err(_) => return Err(UNFINISHED_STOP.to_string()),
+            }
+        } else if command {
+            // MongoDB commands have no handle to stop them by.
+            return Err(UNFINISHED_STOP.to_string());
+        }
+        let reason = if timed_out {
+            "Query stopped after 30 seconds."
+        } else {
+            "Query stopped."
+        };
+        Err(if mysql {
+            format!("{reason} Statements that had already finished keep their changes.")
+        } else {
+            reason.to_string()
+        })
+    }
+
+    async fn dispatch(&self, req: Request, slot: &StopSlot) -> Result<Value, String> {
         match req.action.as_str() {
             "test" | "connect" => {
                 let timeout_secs = if (1..=30).contains(&req.settings.timeout) {
@@ -98,15 +165,20 @@ impl Server {
                     cfg.dbname(&req.database);
                 }
                 let client = connect_pg(&cfg, tls.as_ref()).await?;
-                handle_postgres(&client, &req).await
+                let stop = Stop::Postgres {
+                    token: client.cancel_token(),
+                    tls: tls.clone(),
+                };
+                *slot.lock().unwrap() = Some(stop.clone());
+                handle_postgres(&client, &req, &stop).await
             }
-            Connection::Mysql { pool, .. } => handle_mysql(pool, &req).await,
+            Connection::Mysql { pool, .. } => handle_mysql(pool, &req, slot).await,
             Connection::Mongo { client, .. } => handle_mongo(client, &req).await,
         }
     }
 }
 
-async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, String> {
+async fn handle_postgres(client: &PgClient, req: &Request, stop: &Stop) -> Result<Value, String> {
     match req.action.as_str() {
         "databases" => {
             let sql = r#"SELECT datname FROM pg_catalog.pg_database
@@ -147,7 +219,8 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
                 ROW_LIMIT + 1,
                 req.offset
             );
-            Ok(json!(pg_simple_query(client, &sql).await?))
+            let types = pg_types(client, &sql).await;
+            Ok(json!(primary(pg_run(client, &sql, types, stop).await?)))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -305,52 +378,100 @@ async fn handle_postgres(client: &PgClient, req: &Request) -> Result<Value, Stri
             }
             result
         }
-        "query" => Ok(json!(pg_simple_query(client, &req.query).await?)),
+        "query" => Ok(json!(primary(
+            pg_run(client, &req.query, None, stop).await?
+        ))),
+        "run" => {
+            let types = pg_types(client, &req.query).await;
+            Ok(json!(pg_run(client, &req.query, types, stop).await?))
+        }
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
     }
 }
 
-async fn pg_simple_query(client: &PgClient, query: &str) -> Result<QueryResult, String> {
-    let messages = client
-        .simple_query(query)
+/// The result callers mean when they expect one: the first with columns, or else the last statement's.
+fn primary(mut results: Vec<QueryResult>) -> QueryResult {
+    match results.iter().position(|r| !r.columns.is_empty()) {
+        Some(index) => results.swap_remove(index),
+        None => results
+            .pop()
+            .unwrap_or_else(|| QueryResult::empty(Vec::new())),
+    }
+}
+
+/// The text protocol leaves out column types, so they come from preparing the query.
+/// That only works for a single statement; mistakes in it are reported when it runs.
+async fn pg_types(client: &PgClient, query: &str) -> Option<Vec<String>> {
+    let statement = client.prepare(query).await.ok()?;
+    let name = |ty: &Type| match ty.kind() {
+        Kind::Array(item) => format!("{}[]", item.name()),
+        _ => ty.name().to_string(),
+    };
+    Some(
+        statement
+            .columns()
+            .iter()
+            .map(|c| name(c.type_()))
+            .collect(),
+    )
+}
+
+/// Returns one result per statement, each holding up to `ROW_LIMIT` rows.
+async fn pg_run(
+    client: &PgClient,
+    query: &str,
+    types: Option<Vec<String>>,
+    stop: &Stop,
+) -> Result<Vec<QueryResult>, String> {
+    let stream = client
+        .simple_query_raw(query)
         .await
         .map_err(|e| pg_message(&e))?;
-    let mut out = QueryResult::empty(Vec::new());
-    let mut last_affected = None;
-    for msg in messages {
-        match msg {
-            SimpleQueryMessage::RowDescription(desc) => {
-                if out.columns.is_empty() {
-                    out.columns = desc.iter().map(|c| c.name().to_string()).collect();
-                }
+    let mut stream = std::pin::pin!(stream);
+    let mut results = Vec::new();
+    let mut current: Option<QueryResult> = None;
+    let mut stopped = false;
+    loop {
+        let message = match stream.try_next().await {
+            Ok(Some(message)) => message,
+            Ok(None) => break,
+            Err(_) if stopped => break,
+            Err(e) => return Err(pg_message(&e)),
+        };
+        match message {
+            SimpleQueryMessage::RowDescription(columns) => {
+                let names = columns.iter().map(|c| c.name().to_string()).collect();
+                current = Some(QueryResult::empty(names));
             }
             SimpleQueryMessage::Row(row) => {
-                if out.columns.is_empty() {
-                    out.columns = row.columns().iter().map(|c| c.name().to_string()).collect();
-                }
-                if out.rows.len() >= ROW_LIMIT {
-                    out.more = true;
+                let Some(out) = &mut current else { continue };
+                if out.rows.len() < ROW_LIMIT {
+                    let value = |i| row.get(i).map_or(Value::Null, |s: &str| json!(s));
+                    out.rows.push((0..row.len()).map(value).collect());
                     continue;
                 }
-                let values: Vec<Value> = (0..row.len())
-                    .map(|i| match row.get(i) {
-                        Some(s) => Value::String(s.to_string()),
-                        None => Value::Null,
-                    })
-                    .collect();
-                out.rows.push(values);
+                if !out.more {
+                    out.more = true;
+                    stopped = is_plain_read(query) && stop.send().await.is_ok();
+                }
             }
-            SimpleQueryMessage::CommandComplete(n) => {
-                last_affected = Some(n);
+            SimpleQueryMessage::CommandComplete(affected) => {
+                results.push(current.take().unwrap_or_else(|| QueryResult {
+                    affected: Some(affected),
+                    ..QueryResult::empty(Vec::new())
+                }));
             }
             _ => {}
         }
     }
-    if out.columns.is_empty() {
-        out.affected = last_affected;
+    results.extend(current);
+    if let ([only], Some(types)) = (results.as_mut_slice(), types) {
+        if only.columns.len() == types.len() && !types.is_empty() {
+            only.types = Some(types);
+        }
     }
-    Ok(out)
+    Ok(results)
 }
 
 fn pg_rows_to_result(rows: &[PgRow]) -> QueryResult {
@@ -449,8 +570,13 @@ fn json_to_pg_param(v: &Value) -> PgText {
     })
 }
 
-async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> {
+async fn handle_mysql(pool: &MysqlPool, req: &Request, slot: &StopSlot) -> Result<Value, String> {
     let mut conn = pool.get_conn().await.map_err(|e| e.to_string())?;
+    let stop = Stop::Mysql {
+        opts: conn.opts().clone(),
+        id: conn.id(),
+    };
+    *slot.lock().unwrap() = Some(stop.clone());
     match req.action.as_str() {
         "databases" => {
             let names: Vec<String> = conn
@@ -496,7 +622,7 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                 ROW_LIMIT + 1,
                 req.offset
             );
-            Ok(json!(mysql_select(&mut conn, &sql).await?))
+            Ok(json!(primary(mysql_run(&mut conn, &sql, &stop).await?)))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -619,17 +745,18 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request) -> Result<Value, String> 
                 Ok(Value::Null)
             }
         }
-        "query" => {
+        "query" | "run" => {
             if !req.database.is_empty() {
                 conn.query_drop(format!("USE {}", identifier("mysql", &req.database)))
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            let mut out = mysql_select(&mut conn, &req.query).await?;
-            if out.columns.is_empty() {
-                out.affected = Some(conn.affected_rows());
-            }
-            Ok(json!(out))
+            let results = mysql_run(&mut conn, &req.query, &stop).await?;
+            Ok(if req.action == "run" {
+                json!(results)
+            } else {
+                json!(primary(results))
+            })
         }
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
@@ -676,19 +803,80 @@ fn mysql_value_to_json(value: MysqlValue) -> Value {
     }
 }
 
-/// Rows carry their own column names, so an empty result has to take them from the statement.
-async fn mysql_select(conn: &mut mysql_async::Conn, sql: &str) -> Result<QueryResult, String> {
-    let result = conn.query_iter(sql).await.map_err(|e| e.to_string())?;
-    let columns = result
-        .columns_ref()
-        .iter()
-        .map(|c| c.name_str().into_owned())
-        .collect();
-    let rows: Vec<MysqlRow> = result.collect_and_drop().await.map_err(|e| e.to_string())?;
-    if rows.is_empty() {
-        return Ok(QueryResult::empty(columns));
+/// Returns one result per statement, each holding up to `ROW_LIMIT` rows.
+async fn mysql_run(
+    conn: &mut mysql_async::Conn,
+    query: &str,
+    stop: &Stop,
+) -> Result<Vec<QueryResult>, String> {
+    let mut result = conn.query_iter(query).await.map_err(|e| e.to_string())?;
+    let mut results = Vec::new();
+    let mut stopped = false;
+    while let Some(columns) = result.columns() {
+        let names = columns.iter().map(|c| c.name_str().into_owned()).collect();
+        let mut out = QueryResult::empty(names);
+        if columns.is_empty() {
+            out.affected = Some(result.affected_rows());
+        } else {
+            out.types = Some(columns.iter().map(mysql_type).collect());
+        }
+        loop {
+            let row = match result.next().await {
+                Ok(Some(row)) => row,
+                Ok(None) => break,
+                Err(_) if stopped => break,
+                Err(e) => return Err(e.to_string()),
+            };
+            if out.rows.len() < ROW_LIMIT {
+                out.rows
+                    .push(row.unwrap().into_iter().map(mysql_value_to_json).collect());
+            } else if !out.more {
+                out.more = true;
+                stopped = is_plain_read(query) && stop.send().await.is_ok();
+            }
+        }
+        results.push(out);
+        if stopped {
+            break;
+        }
     }
-    Ok(mysql_rows_to_result(rows))
+    Ok(results)
+}
+
+fn mysql_type(column: &MysqlColumn) -> String {
+    const BINARY: u16 = 63;
+    let binary = column.character_set() == BINARY;
+    let flags = column.flags();
+    let name = match column.column_type() {
+        // The protocol sends ENUM and SET as strings with a flag.
+        _ if flags.contains(ColumnFlags::ENUM_FLAG) => "enum",
+        _ if flags.contains(ColumnFlags::SET_FLAG) => "set",
+        ColumnType::MYSQL_TYPE_TINY => "tinyint",
+        ColumnType::MYSQL_TYPE_SHORT => "smallint",
+        ColumnType::MYSQL_TYPE_INT24 => "mediumint",
+        ColumnType::MYSQL_TYPE_LONG => "int",
+        ColumnType::MYSQL_TYPE_LONGLONG => "bigint",
+        ColumnType::MYSQL_TYPE_FLOAT => "float",
+        ColumnType::MYSQL_TYPE_DOUBLE => "double",
+        ColumnType::MYSQL_TYPE_DECIMAL | ColumnType::MYSQL_TYPE_NEWDECIMAL => "decimal",
+        ColumnType::MYSQL_TYPE_DATE | ColumnType::MYSQL_TYPE_NEWDATE => "date",
+        ColumnType::MYSQL_TYPE_TIME | ColumnType::MYSQL_TYPE_TIME2 => "time",
+        ColumnType::MYSQL_TYPE_DATETIME | ColumnType::MYSQL_TYPE_DATETIME2 => "datetime",
+        ColumnType::MYSQL_TYPE_TIMESTAMP | ColumnType::MYSQL_TYPE_TIMESTAMP2 => "timestamp",
+        ColumnType::MYSQL_TYPE_YEAR => "year",
+        ColumnType::MYSQL_TYPE_BIT => "bit",
+        ColumnType::MYSQL_TYPE_JSON => "json",
+        ColumnType::MYSQL_TYPE_GEOMETRY => "geometry",
+        ColumnType::MYSQL_TYPE_VECTOR => "vector",
+        ColumnType::MYSQL_TYPE_NULL => "null",
+        ColumnType::MYSQL_TYPE_STRING if binary => "binary",
+        ColumnType::MYSQL_TYPE_STRING => "char",
+        ColumnType::MYSQL_TYPE_VARCHAR | ColumnType::MYSQL_TYPE_VAR_STRING if binary => "varbinary",
+        ColumnType::MYSQL_TYPE_VARCHAR | ColumnType::MYSQL_TYPE_VAR_STRING => "varchar",
+        _ if binary => "blob",
+        _ => "text",
+    };
+    name.to_string()
 }
 
 fn mysql_rows_to_result(rows: Vec<MysqlRow>) -> QueryResult {
@@ -823,7 +1011,9 @@ async fn mongo_documents(
     let mut find = collection
         .find(filter)
         .limit((limit + 1) as i64)
-        .skip(req.offset as u64);
+        .skip(req.offset as u64)
+        // Without this, a find that Brrr stopped waiting for could keep running.
+        .max_time(TIME_LIMIT);
     if !req.sort.is_empty() {
         let sort_doc = parse_extjson_doc(&req.sort)?;
         find = find.sort(sort_doc);

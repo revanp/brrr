@@ -134,14 +134,17 @@ pub(crate) fn pg_message(error: &tokio_postgres::Error) -> String {
     }
 }
 
+pub(crate) fn connect_pg_tls(tls: &Arc<ClientConfig>) -> MakeRustlsConnect {
+    MakeRustlsConnect::new(tls.as_ref().clone())
+}
+
 pub async fn connect_pg(
     config: &PgConfig,
     tls: Option<&Arc<ClientConfig>>,
 ) -> Result<PgClient, String> {
     if let Some(tls_cfg) = tls {
-        let connector = MakeRustlsConnect::new(tls_cfg.as_ref().clone());
         let (client, conn) = config
-            .connect(connector)
+            .connect(connect_pg_tls(tls_cfg))
             .await
             .map_err(|e| pg_message(&e))?;
         tokio::spawn(async move {

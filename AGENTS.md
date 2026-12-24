@@ -38,6 +38,7 @@
 
 - The Husky pre-commit hook (`.husky/pre-commit`) runs `bun run lint`, `bun run typecheck`, `bun run test`, `cargo fmt --check`, and `bun run tauri:test` on every commit.
 - `bun run test` runs `tests/*.test.ts` with Bun. Test real implementation helpers (`ui/import.ts`, `ui/schema.ts`, `shared/updates.ts`) rather than duplicating logic or heavily mocking globals.
+- `src-tauri/engine/tests/databases.rs` and `tests/servers.test.ts` need real servers. The first is `#[ignore]`d and the second skips itself unless `BRRR_TEST_POSTGRES` and `BRRR_TEST_MYSQL` are set. CI runs both in the `databases` job, whose service definitions show the images, ports and passwords to use locally. Run them when you change queries, edits or generated SQL.
 - For UI or connection-flow changes, also verify manually with `bun run start`.
 
 ## Domain Invariants

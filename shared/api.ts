@@ -14,8 +14,12 @@ export interface Operations {
  databases:Operation<{connection:string},string[]>
  objects:Operation<Scope,Entity[]>
  structure:Operation<Scope,Result>
- preview:Operation<Scope&{offset:number},Result>
- query:Operation<Scope&{query:string;limit?:number;sort?:string},Result>
+ preview:Operation<Scope&{offset:number;run?:string},Result>
+ query:Operation<Scope&{query:string;limit?:number;sort?:string;run?:string},Result>
+ /** SQL only: one result per statement. */
+ run:Operation<Scope&{query:string;run:string},Result[]>
+ /** Stops the request that was sent with the same `run`. False when it had already ended. */
+ cancel:Operation<{run:string},boolean>
  command:Operations['query']
  plan:Operation<Scope&{edits:Edit[]},string>
  apply:Operation<Scope&{edits:Edit[]},null>

@@ -78,6 +78,9 @@ pub struct Request {
     pub object: String,
     #[serde(default)]
     pub query: String,
+    /// Names a request so that a later "cancel" can stop it.
+    #[serde(default)]
+    pub run: String,
     #[serde(default)]
     pub sort: String,
     #[serde(default)]
@@ -100,6 +103,8 @@ pub struct Entity {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryResult {
     pub columns: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub types: Option<Vec<String>>,
     pub rows: Vec<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affected: Option<u64>,
@@ -110,6 +115,7 @@ impl QueryResult {
     pub fn empty(columns: Vec<String>) -> Self {
         Self {
             columns,
+            types: None,
             rows: Vec::new(),
             affected: None,
             more: false,
