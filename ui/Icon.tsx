@@ -22,6 +22,7 @@ const paths = {
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6m-6 4h6"/>',
   dots: '<path d="M5 12h.01m6.99 0h.01m6.99 0h.01" stroke-width="4"/>',
+  save: '<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>',
   sqlite: '<path d="M4 21C6 11 11 4 20 3c1 8-3 13-11 13M4 21l8-10M12 7v4h4"/>',
   csv: '<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6v6H9zM12 12v6M9 15h6"/>',
   folder: '<path d="M3 6h7l2 2h9v12H3z"/>',

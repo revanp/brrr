@@ -26,5 +26,6 @@ export async function openView(p:Connection,db:string,item:Entity){
  }
  if(!text)throw Error('This view isn’t on the server anymore.')
  const t=app.add(p,db,p.driver==='mongo'?item:undefined,text,name+(p.driver==='mongo'?'.json':'.sql'))
+ t.once=true
  if(p.driver==='mongo')t.operation='command'
 }

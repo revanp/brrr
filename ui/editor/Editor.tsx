@@ -74,7 +74,10 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
         ...defaultKeymap,
         ...historyKeymap,
       ]),
-      EditorView.updateListener.of((event) => updatePosition(tab,event.state)),
+      EditorView.updateListener.of((event) => {
+        if (event.docChanged) tab.content = event.state.doc.toString();
+        updatePosition(tab,event.state);
+      }),
     ],
   });
 }
@@ -87,6 +90,7 @@ import {isLocal} from '../engines'
 import {ask,get,mac,message} from '../api'
 import {indent} from './json'
 import {run} from './run'
+import {leave,saveQuery} from '../workspace/Leave'
 
 function updatePosition(t:Tab,s:EditorState){
  const pos=s.selection.main.head,line=s.doc.lineAt(pos)
@@ -97,7 +101,10 @@ export function download(text:string,name:string){
  link.href=URL.createObjectURL(new Blob([text]));link.download=name;link.click()
  setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
-function command(tab:Tab,text:string,label:string){app.add(tab.profile,tab.database,tab.object,text,label).operation='command'}
+function command(tab:Tab,text:string,label:string){
+ const t=app.add(tab.profile,tab.database,tab.object,text,label)
+ t.operation='command';t.once=true
+}
 export function addDocument(tab:Tab){command(tab,JSON.stringify({insert:tab.object?.name,documents:[{}]},null,2),'Add document')}
 /** `shown` is the document as the engine sent it, because parsing it would round large numbers. */
 export async function editDocument(tab:Tab,shown:string){
@@ -116,10 +123,10 @@ export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved?' •':''}</span></button>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
- if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return
+ if(!await leave([t]))return
  void t.stop();app.remove([t])
  }}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
@@ -150,7 +157,8 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  {t.mongo&&<>{t.object&&<button id="newDocument" onClick={()=>addDocument(t)}>＋ Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
  <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
- <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
+{(!t.browser||t.mongo)&&<Tool id="keep-query" title={'Save query ('+(mac?'⌘':'Ctrl')+' + S)'} name="save" onClick={()=>void saveQuery(t)}/>}
+ <Tool id="save-file" title="Export as a file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
  <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
  {t.running?<button className="button" id="stop" title={'Stop ('+(mac?'⌘':'Ctrl')+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
  </div></div><div id="editor" ref={host}/>

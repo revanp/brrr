@@ -1,7 +1,7 @@
 import {useState,useEffect,useLayoutEffect,useRef,type PointerEvent as Press,type ReactNode} from 'react'
 import {observable} from 'mobx'
 import {observer} from 'mobx-react-lite'
-import type {Entity} from '../../shared/api'
+import type {Entity,SavedQuery} from '../../shared/api'
 import {app,type Connection} from '../workspace/model'
 import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
@@ -93,6 +93,16 @@ function Collapse({open,children}:{open:boolean;children:ReactNode}){
 function Row({label,onClick,glyph='database',iconClass,open,selected,meta,live}:{label:string;onClick:()=>void;glyph?:Glyph;iconClass?:string;open?:boolean;selected?:boolean;meta?:string;live?:boolean}){
  return <button className={'tree-row'+(selected?' current':'')} title={label} onClick={onClick}>{open!==undefined&&<span className={'tree-caret'+(open?' open':'')}><Icon name="chevron"/></span>}<Icon name={glyph} className={iconClass}/><span className="tree-name">{label}</span>{live&&<><i className="online-dot" aria-hidden="true"/><span className="sr-only">connected</span></>}{meta&&<span className="tree-meta">{meta}</span>}</button>
 }
+const Queries=observer(function Queries({p,db}:{p:Connection;db:string}){
+ const [open,set]=useState(false),[renaming,rename]=useState('')
+ const all=p.queries.filter(q=>q.database===db),shown=all.filter(q=>q.name.toLowerCase().includes(app.filter.toLowerCase()))
+ if(app.filter&&!shown.length)return null
+ const actions=(q:SavedQuery):Action[]=>[['Open',()=>app.openQuery(p,q)],['Rename',()=>rename(q.name)],['Delete query',()=>app.removeQuery(p,q)]]
+ return <div><Row label="Queries" glyph="folder" open={open||!!app.filter} onClick={()=>set(!open)}/>
+ <Collapse open={open||!!app.filter}>{!all.length&&<div className="tree-note">Press {mac?'⌘':'Ctrl'} S in a query to keep it here.</div>}
+ {shown.map(q=>renaming===q.name?<NameField key={q.name} label="Query name" glyph="code" initial={q.name} save={to=>app.renameQuery(p,q,to)} close={()=>rename('')}/>
+ :<MenuRow key={q.name} group="queries" label={q.name} actions={actions(q)}><Row label={q.name} glyph="code" selected={!!app.active&&app.tabsOf(p,q).includes(app.active)} onClick={()=>invoke(()=>app.openQuery(p,q))}/></MenuRow>)}</Collapse></div>
+})
 const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const active=app.active,place=app.place,selected=place?.profile===p&&place.database===db
  const browsing=active?.profile===p&&active.database===db&&!!active.object
@@ -123,6 +133,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  if(p.driver==='postgres')app.browse(p,db,name)
  }}/></MenuRow>
  <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={selected&&browsing&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ {items&&<Queries p={p} db={db}/>}
  </Collapse></>
 })
 function Refresh(){
@@ -180,17 +191,17 @@ function grab(e:Press,p:Connection){
 const Ghost=observer(function Ghost(){
  return drag.p?<div className="drag-ghost" style={{left:drag.x+12,top:drag.y+8}}><Icon name={drag.p.driver} className={'driver-icon '+drag.p.driver}/>{drag.p.name}</div>:null
 })
-function FolderName({initial='',save,close}:{initial?:string;save:(name:string)=>unknown;close:()=>void}){
+function NameField({label,glyph='folder',initial='',taken=()=>false,save,close}:{label:string;glyph?:Glyph;initial?:string;taken?:(name:string)=>boolean;save:(name:string)=>unknown;close:()=>void}){
  const done=useRef(false)
  function finish(value:string,leaving:boolean){
  if(done.current)return
- const name=value.trim(),taken=name!==initial&&app.folders.includes(name)
- if(taken)app.toast('There’s already a folder called '+name+'.')
- if(taken&&!leaving)return
+ const name=value.trim(),clash=name!==initial&&taken(name)
+ if(clash)app.toast('There’s already a folder called '+name+'.')
+ if(clash&&!leaving)return
  done.current=true;close()
- if(name&&name!==initial&&!taken)void invoke(()=>save(name))
+ if(name&&name!==initial&&!clash)void invoke(()=>save(name))
  }
- return <div className="tree-row folder-name"><Icon name="folder"/><input autoFocus aria-label="Folder name" placeholder="Folder name" autoComplete="off" spellCheck={false} defaultValue={initial} onFocus={e=>e.currentTarget.select()} onBlur={e=>finish(e.currentTarget.value,true)} onKeyDown={e=>{
+ return <div className="tree-row folder-name"><Icon name={glyph}/><input autoFocus aria-label={label} placeholder={label} autoComplete="off" spellCheck={false} defaultValue={initial} onFocus={e=>e.currentTarget.select()} onBlur={e=>finish(e.currentTarget.value,true)} onKeyDown={e=>{
  if(e.key==='Enter'&&!e.nativeEvent.isComposing)finish(e.currentTarget.value,false)
  if(e.key==='Escape'){done.current=true;close()}
  }}/></div>
@@ -217,7 +228,7 @@ const Folder=observer(function Folder({name,profiles}:{name:string;profiles:Conn
  set(!open)
  }
  return <div className="tree-folder" data-folder={name} data-drop={drag.over===name}>
- {renaming?<FolderName initial={name} save={next=>app.renameFolder(name,next)} close={()=>rename(false)}/>:<MenuRow label={name} actions={[['New connection here',()=>editConnection(undefined,false,undefined,name)],['Rename folder',()=>rename(true)],[profiles.length?'Ungroup connections':'Delete folder',()=>app.renameFolder(name,null)]]}>
+ {renaming?<NameField label="Folder name" taken={x=>app.folders.includes(x)} initial={name} save={next=>app.renameFolder(name,next)} close={()=>rename(false)}/>:<MenuRow label={name} actions={[['New connection here',()=>editConnection(undefined,false,undefined,name)],['Rename folder',()=>rename(true)],[profiles.length?'Ungroup connections':'Delete folder',()=>app.renameFolder(name,null)]]}>
  <Row label={name} glyph="folder" open={shown} live={!shown&&profiles.some(p=>p.connected)} meta={profiles.length?String(profiles.length):undefined} onClick={toggle}/>
  </MenuRow>}
  <Collapse open={shown}>{!profiles.length&&<div className="tree-note">Drag a connection here.</div>}{profiles.map(p=><Profile key={p.id} p={p}/>)}</Collapse>
@@ -228,7 +239,7 @@ export const Explorer=observer(function Explorer(){
  return <aside className="sidebar">
  <div className="explorer-head"><span>EXPLORER</span><span className="explorer-actions"><Tool id="create" title="New connection" name="plus" onClick={()=>editConnection()}/><Tool id="new-folder" title="New folder" name="folder" onClick={()=>setNaming(true)}/><Refresh/></span></div>
  <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
- <nav id="tree" className="tree" data-folder="" data-drop={drag.over===''}>{naming&&<FolderName save={value=>app.keepFolders([...app.folders,value])} close={()=>setNaming(false)}/>}{app.folders.map(name=><Folder key={name} name={name} profiles={profiles.filter(p=>p.folder===name)}/>)}{profiles.filter(p=>!p.folder).map(p=><Profile key={p.id} p={p}/>)}</nav><Ghost/>
+ <nav id="tree" className="tree" data-folder="" data-drop={drag.over===''}>{naming&&<NameField label="Folder name" taken={x=>app.folders.includes(x)} save={value=>app.keepFolders([...app.folders,value])} close={()=>setNaming(false)}/>}{app.folders.map(name=><Folder key={name} name={name} profiles={profiles.filter(p=>p.folder===name)}/>)}{profiles.filter(p=>!p.folder).map(p=><Profile key={p.id} p={p}/>)}</nav><Ghost/>
  <GettingStarted/>
  <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>{mac?'⌘':'Ctrl'} ,</small></button></aside>
 })
