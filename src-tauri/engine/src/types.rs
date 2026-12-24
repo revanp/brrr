@@ -226,6 +226,12 @@ pub struct ProfileSaveInput {
     pub settings: Option<serde_json::Map<String, Value>>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedQuery {
+    pub database: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveOutcome {
     pub persistent: bool,

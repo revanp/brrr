@@ -3,7 +3,7 @@
 ## Architecture & Boundaries
 
 - Keep dependencies flowing one way: `ui/` calls `shared/` types and Tauri IPC (`src-tauri/src/`); `src-tauri/src/` delegates database work to `src-tauri/engine/`.
-- Do not put database drivers or profile persistence logic in `ui/` or `src-tauri/src/main.rs`. Put it in `src-tauri/engine/src/` (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
+- Do not put database drivers or profile persistence logic in `ui/` or `src-tauri/src/main.rs`. Put it in `src-tauri/engine/src/` (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `queries.rs`, `types.rs`).
 - Do not edit generated artifacts directly: `ui/bundle.*`, `ui/*.woff*`, `src-tauri/gen/`, and `src-tauri/target/`. Running `bun run ui` or `bun run start` regenerates the UI bundle and fonts.
 - Keep `shared/api.ts` and `shared/updates.ts` in sync with the IPC commands in `src-tauri/src/main.rs` and `src-tauri/src/updater.rs`.
 - Use `bun run bump` (`scripts/version.cjs`) to change versions so `package.json` and `src-tauri/tauri.conf.json` stay in sync; CI fails on version mismatches for `v*` tags.
@@ -44,6 +44,7 @@
 ## Domain Invariants
 
 - **Secrets**: Never write database or SSH passwords to `connections.json` or logs. Secrets go through the OS keyring (`keyring` crate) with session-only fallback. `connections.json` holds only profile metadata and stays `0600`.
+- **Saved queries**: Write only text the user explicitly saves, as `0600` files. Never overwrite a taken name without confirmation, and never let a name lead outside its folder. History and unsaved text stay in memory.
 - **SQL cell edits & imports**: Require a primary key (and InnoDB on MySQL). Run updates/imports in a single transaction; roll back the batch if the primary key and original edited values fail to match exactly one row.
 - **Table filters**: Check column names against the catalog, take operators from the fixed list in `workspace.rs`, and always bind values.
 - **CSV connections**: Read-only. The files are copied into a temporary SQLite database that is opened read-only, and Brrr never writes to the originals.

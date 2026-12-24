@@ -3,11 +3,12 @@
 mod updater;
 
 use brrr_engine::{
-    redact_secrets, Config, Profile, ProfileSaveInput, ProfileStore, Reply, Request, SaveOutcome,
-    Server,
+    redact_secrets, Config, Profile, ProfileSaveInput, ProfileStore, QueryStore, Reply, Request,
+    SaveOutcome, SavedQuery, Server,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem, MenuItemKind};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use updater::PendingUpdate;
@@ -15,6 +16,14 @@ use updater::PendingUpdate;
 struct AppState {
     server: Arc<Server>,
     profiles: Arc<ProfileStore>,
+    queries: QueryStore,
+}
+
+impl AppState {
+    async fn owner(&self, connection: &str) -> Result<Profile, String> {
+        let profile = self.profiles.get_profile(connection).await;
+        profile.ok_or_else(|| "Connection profile not found.".to_string())
+    }
 }
 
 #[tauri::command]
@@ -46,6 +55,7 @@ async fn profiles_arrange(
 #[tauri::command]
 async fn profiles_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
     state.profiles.remove(&id).await?;
+    state.queries.remove_all(&id)?;
     let _ = state
         .server
         .handle(Request {
@@ -55,6 +65,72 @@ async fn profiles_remove(state: State<'_, AppState>, id: String) -> Result<(), S
         })
         .await;
     Ok(())
+}
+
+#[tauri::command]
+async fn queries_list(
+    state: State<'_, AppState>,
+    connection: String,
+) -> Result<Vec<SavedQuery>, String> {
+    state.queries.list(&state.owner(&connection).await?)
+}
+
+#[tauri::command]
+async fn queries_read(
+    state: State<'_, AppState>,
+    connection: String,
+    database: String,
+    name: String,
+) -> Result<String, String> {
+    let owner = state.owner(&connection).await?;
+    state.queries.read(&owner, &database, &name)
+}
+
+#[tauri::command]
+async fn queries_save(
+    state: State<'_, AppState>,
+    connection: String,
+    database: String,
+    name: String,
+    text: String,
+    replace: bool,
+) -> Result<bool, String> {
+    let owner = state.owner(&connection).await?;
+    state.queries.save(&owner, &database, &name, &text, replace)
+}
+
+#[tauri::command]
+async fn queries_rename(
+    state: State<'_, AppState>,
+    connection: String,
+    database: String,
+    name: String,
+    to: String,
+) -> Result<(), String> {
+    let owner = state.owner(&connection).await?;
+    state.queries.rename(&owner, &database, &name, &to)
+}
+
+#[tauri::command]
+async fn queries_remove(
+    state: State<'_, AppState>,
+    connection: String,
+    database: String,
+    name: String,
+) -> Result<(), String> {
+    let owner = state.owner(&connection).await?;
+    state.queries.remove(&owner, &database, &name)
+}
+
+#[tauri::command]
+async fn queries_move(
+    state: State<'_, AppState>,
+    connection: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    let owner = state.owner(&connection).await?;
+    state.queries.move_database(&owner, &from, &to)
 }
 
 #[tauri::command]
@@ -140,12 +216,36 @@ fn window_action(window: WebviewWindow, action: String) -> Result<(), String> {
             }
         }
         "close" => window.close().map_err(|e| e.to_string()),
+        // Closes without asking the UI again.
+        "destroy" => window.destroy().map_err(|e| e.to_string()),
         _ => Ok(()),
     }
 }
 
+/// The Quit item that macOS provides ends the app right away. This one closes the window instead, so
+/// the UI can ask about unsaved queries first.
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
+        own.remove_at(own.items()?.len().saturating_sub(1))?;
+        let title = format!("Quit {}", app.package_info().name);
+        own.append(&MenuItem::with_id(app, "quit", title, true, Some("Cmd+Q"))?)?;
+    }
+    Ok(menu)
+}
+
 fn main() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if cfg!(target_os = "macos") {
+        builder = builder.menu(app_menu).on_menu_event(|app, event| {
+            if event.id() == "quit" {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
+        });
+    }
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -156,6 +256,7 @@ fn main() {
             app.manage(AppState {
                 server: Arc::new(Server::new()),
                 profiles: Arc::new(profiles),
+                queries: QueryStore::new(data_dir.join("queries")),
             });
             app.manage(PendingUpdate::default());
             Ok(())
@@ -166,6 +267,12 @@ fn main() {
             profiles_save,
             profiles_arrange,
             profiles_remove,
+            queries_list,
+            queries_read,
+            queries_save,
+            queries_rename,
+            queries_remove,
+            queries_move,
             db_request,
             pick_file,
             export_csv,

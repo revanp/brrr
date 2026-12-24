@@ -1,10 +1,11 @@
 import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
-import type {Condition,Entity,Order,Profile,Result,Scope} from '../../shared/api'
+import type {Condition,Entity,Order,Profile,Result,SavedQuery,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
 import {api,ask,get,mac,message,request} from '../api'
 import {isLocal} from '../engines'
+import {packFind,unpackFind} from '../editor/saved'
 
 configure({enforceActions:'never'})
 export class Connection {
@@ -14,6 +15,7 @@ export class Connection {
  schemas=observable.map<string,string[]>([],{deep:false})
  objects=observable.map<string,Entity[]>([],{deep:false})
  failed=observable.map<string,string>()
+ queries:SavedQuery[]=[]
  constructor(public profile:Profile){
  makeAutoObservable(this)
  }
@@ -31,6 +33,7 @@ export class Connection {
  if(this.connected){this.schemas.set(database,schemas);this.objects.set(database,items)}
  }catch(e){this.failed.set(database,message(e));throw e}
  }
+ async loadQueries(){this.queries=await api?.queries(this.id)??[]}
  // Objects only reveal schemas that hold a table, so empty ones are listed separately.
  async listSchemas(database:string):Promise<string[]>{
  const query="SELECT coalesce(json_agg(nspname ORDER BY nspname),'[]') FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname<>'information_schema' AND has_schema_privilege(oid,'USAGE')"
@@ -65,6 +68,14 @@ export class Tab{
  indexes?:Result
  foreignKeys?:Result
  draft?:Draft
+ // The name of the file it’s saved in, and what that file holds.
+ saved?:string
+ stored=''
+ // What the editor holds, and what it held when there was nothing to save.
+ content:string
+ clean:string
+ // Its text only prepares one change, so there’s nothing left to save once that ran.
+ once=false
  checkpoint?:Result
  frozen=''
  // Which result of the run the checkpoint came from, so it’s compared with the same one later.
@@ -94,9 +105,19 @@ export class Tab{
  cell=-1
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
+ this.content=this.clean=text
  makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
  }
  get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
+ // The text that goes to disk.
+ get body(){
+ const {content,object,sort,limit}=this
+ return this.mongo&&this.operation==='query'&&object?packFind({collection:object.name,filter:content,sort,limit}):content
+ }
+ get dirty(){
+ if(this.designer||this.browser&&!this.mongo)return false
+ return this.saved===undefined?!!this.content.trim()&&this.content!==this.clean:this.body!==this.stored
+ }
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get latest(){return this.checkpoint?this.results[this.frozenAt]:this.result}
@@ -126,6 +147,17 @@ export class Tab{
  this.stopping=true
  try{if(!await get('cancel',{run:this.running}))this.stopping=false}catch(e){this.stopping=false;app.toast(message(e))}
  }
+ /** False when another query already has this name. */
+ async save(name:string,replace=false){
+ const {body,content,database,profile:p}=this
+ if(!api||!await api.saveQuery(p.id,{database,name},body,replace))return false
+ for(const t of app.tabsOf(p,{database,name}))if(t!==this)t.unlink()
+ this.saved=this.label=name;this.stored=body;this.clean=content
+ await p.loadQueries()
+ return true
+ }
+ // Its file is gone or holds another query now, so this tab has the only copy.
+ unlink(){this.saved=undefined;this.clean=''}
  show(result:Result){this.result=result;this.index=0;this.mode='results';this.error=''}
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
@@ -186,6 +218,8 @@ class Workspace{
  notice=''
  history:Run[]=[]
  modal:ReactNode=null
+ // Shown on top of any dialog, to ask about unsaved work.
+ prompt:ReactNode=null
  firstRun=false
  last?:Place
  loaded?:boolean
@@ -195,7 +229,7 @@ class Workspace{
  aliases=observable.map<string,string>()
  serial=0
  constructor(){
- makeAutoObservable(this,{modal:observable.ref},{autoBind:true})
+ makeAutoObservable(this,{modal:observable.ref,prompt:observable.ref},{autoBind:true})
  }
  get folders(){return [...new Set([...this.kept,...[...this.profiles.values()].flatMap(p=>p.folder??[])])].toSorted((a,b)=>a.localeCompare(b,undefined,{numeric:true}))}
  // The connection to talk about when no database is chosen yet.
@@ -257,6 +291,28 @@ class Workspace{
  const at=this.place,t=this.active
  if(at)return this.add(at.profile,at.database,t?.profile===at.profile&&t.database===at.database?t.object:undefined,text,label)
  }
+ tabsOf(p:Connection,{database,name}:SavedQuery){return this.tabs.filter(t=>t.profile===p&&t.database===database&&t.saved===name)}
+ async openQuery(p:Connection,query:SavedQuery){
+ const {database,name}=query,[open]=this.tabsOf(p,query)
+ if(open)return this.select(open)
+ const text=await api!.readQuery(p.id,query),find=p.driver==='mongo'?unpackFind(text):undefined
+ const item=find&&(p.objects.get(database)?.find(o=>o.name===find.collection)??{name:find.collection,schema:'',kind:'collection'})
+ const t=this.add(p,database,item,find?find.filter:text,name)
+ if(find){t.sort=find.sort;t.limit=find.limit}else if(t.mongo)t.operation='command'
+ t.saved=name;t.stored=t.body
+ }
+ async renameQuery(p:Connection,query:SavedQuery,to:string){
+ await api!.renameQuery(p.id,query,to)
+ for(const t of this.tabsOf(p,query))t.saved=t.label=to
+ await p.loadQueries()
+ }
+ async removeQuery(p:Connection,query:SavedQuery){
+ const tabs=this.tabsOf(p,query)
+ if(!await ask('Delete the saved query '+query.name+'? This can’t be undone.'+(tabs.length?' Its open tab stays, unsaved.':'')))return
+ await api!.removeQuery(p.id,query)
+ tabs.forEach(t=>t.unlink())
+ await p.loadQueries()
+ }
  remove(list:Tab[]){
  this.tabs=this.tabs.filter(t=>!list.includes(t))
  if(this.active&&list.includes(this.active)){
@@ -291,6 +347,7 @@ class Workspace{
  p.connected=true;p.opened=true
  this.last={profile:p,database:''}
  p.databases=await get('databases',{connection:p.id})
+ p.loadQueries().catch(e=>this.toast(message(e)))
  this.guideStep('connect')
  // A file only has one database, so there’s nothing to choose.
  if(isLocal(p.driver))await this.database(p,p.databases[0])
@@ -330,7 +387,8 @@ class Workspace{
  async forget(p:Connection){
  const tabs=this.tabs.filter(t=>t.profile===p)
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
- if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? '+(isLocal(p.driver)?'Your files aren’t touched.':'The databases on the server aren’t touched.')))return false
+ const saved=(await api?.queries(p.id)??[]).length
+ if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? '+(saved?(saved===1?'Its saved query is':'Its '+saved+' saved queries are')+' deleted too. ':'')+(isLocal(p.driver)?'Your files aren’t touched.':'The databases on the server aren’t touched.')))return false
  await api.remove(p.id)
  this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)
@@ -340,6 +398,7 @@ class Workspace{
  const t=this.active,p=this.online,at=this.place;if(!p)return
  try{
  p.databases=await get('databases',{connection:p.id})
+ await p.loadQueries()
  if(at)await p.load(at.database)
  if(t?.browser)await t.preview(t.offset)
  }catch(e){this.toast(message(e))}

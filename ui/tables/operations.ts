@@ -70,6 +70,7 @@ export async function apply(target:Target,review:Plan){
  if(app.last?.profile===p&&app.last.database===db)app.last.database=name
  p.objects.delete(db)
  }
+ if(kind==='renameDatabase'){await api?.moveQueries(p.id,db,change.name!);await p.loadQueries()}
  p.databases=await get('databases',{connection:p.id})
  app.toast(kind==='renameDatabase'?db+' is now '+change.name+'.':change.name+(kind==='dropDatabase'?' was dropped.':' is ready. Open it in the explorer.'))
  return

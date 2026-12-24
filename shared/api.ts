@@ -1,6 +1,8 @@
 export type Driver='postgres'|'mysql'|'mongo'|'sqlite'|'csv'
 export interface Profile { id:string; name:string;driver:Driver;folder?:string }
 export interface Config {uri:string;settings?:Record<string,string|boolean|number>}
+/** A query the user saved as a file, listed under its database. */
+export interface SavedQuery {database:string;name:string}
 export interface Entity {name:string;schema:string;kind:string}
 export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number}
 export type Diagram=[string,[string,string,string][]][]
@@ -47,8 +49,19 @@ export interface Bridge{
  save(profile:Profile&Config):Promise<{persistent:boolean}>
  arrange(folders:Record<string,string|null>):Promise<void>
  remove(id:string):Promise<void>
+ queries(connection:string):Promise<SavedQuery[]>
+ readQuery(connection:string,query:SavedQuery):Promise<string>
+ /** False, without saving, when the name is taken and `replace` is off. */
+ saveQuery(connection:string,query:SavedQuery,text:string,replace:boolean):Promise<boolean>
+ renameQuery(connection:string,query:SavedQuery,to:string):Promise<void>
+ removeQuery(connection:string,query:SavedQuery):Promise<void>
+ /** Keeps saved queries with a database that was renamed. */
+ moveQueries(connection:string,from:string,to:string):Promise<void>
  export(csv:string):Promise<boolean>
- window(action:'minimize'|'maximize'|'close'):Promise<void>
+ /** `destroy` closes without calling the `onClose` handler. */
+ window(action:'minimize'|'maximize'|'close'|'destroy'):Promise<void>
+ /** Once there is a handler, the window only closes when it says so. */
+ onClose(handler:()=>void):Promise<()=>void>
  appVersion():Promise<string>
  checkUpdate():Promise<UpdateInfo|null>
  installUpdate():Promise<void>

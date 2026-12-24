@@ -17,6 +17,9 @@ export async function run(t:Tab,query:string){
  t.index=0
  await t.execute(run=>t.mongo?get(operation,{...t.scope,query,sort,limit,run}):get('run',{...t.scope,query,run}))
  if(operation==='command'&&t.mongo&&t.result)t.error=writeProblem(query,String(t.result.rows[0][0]))??''
- if(!t.error)app.guideStep('query')
+ if(!t.error){
+ app.guideStep('query')
+ if(t.once)t.clean=t.content
+ }
  entry.status=(t.stopped?'Stopped':t.error?'Failed':'Completed')+' · '+t.elapsed+' ms'
 }

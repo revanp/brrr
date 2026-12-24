@@ -1,4 +1,4 @@
-import type {Bridge,Config,Op,Operations,Profile,Reply,Request,UpdateInfo,UpdateProgress} from '../shared/api'
+import type {Bridge,Config,Op,Operations,Profile,Reply,Request,SavedQuery,UpdateInfo,UpdateProgress} from '../shared/api'
 
 type TauriInternals={
  invoke:<T>(cmd:string,args?:Record<string,unknown>)=>Promise<T>
@@ -14,7 +14,7 @@ function detectPlatform(){
  return 'linux'
 }
 
-function listenEvent<T>(internals:TauriInternals,event:string,handler:(payload:T)=>void):Promise<()=>void>{
+function listenEvent<T>(internals:TauriInternals,event:string,handler:(payload:T)=>void,target:{kind:string;label?:string}={kind:'Any'}):Promise<()=>void>{
  if(!internals.transformCallback)return Promise.resolve(()=>{})
  const callbackId=internals.transformCallback((raw)=>{
   const payload=(raw as {payload?:T})?.payload
@@ -22,7 +22,7 @@ function listenEvent<T>(internals:TauriInternals,event:string,handler:(payload:T
  })
  return internals.invoke<number>('plugin:event|listen',{
   event,
-  target:{kind:'Any'},
+  target,
   handler:callbackId,
  }).then((eventId)=>()=>{
   void internals.invoke('plugin:event|unlisten',{event,eventId})
@@ -38,8 +38,16 @@ function createTauriBridge(internals:TauriInternals):Bridge{
   save:(profile:Profile&Config)=>internals.invoke<{persistent:boolean}>('profiles_save',{profile}),
   arrange:(folders:Record<string,string|null>)=>internals.invoke<void>('profiles_arrange',{folders}),
   remove:(id:string)=>internals.invoke<void>('profiles_remove',{id}),
+  queries:(connection:string)=>internals.invoke<SavedQuery[]>('queries_list',{connection}),
+  readQuery:(connection:string,query:SavedQuery)=>internals.invoke<string>('queries_read',{connection,...query}),
+  saveQuery:(connection:string,query:SavedQuery,text:string,replace:boolean)=>internals.invoke<boolean>('queries_save',{connection,...query,text,replace}),
+  renameQuery:(connection:string,query:SavedQuery,to:string)=>internals.invoke<void>('queries_rename',{connection,...query,to}),
+  removeQuery:(connection:string,query:SavedQuery)=>internals.invoke<void>('queries_remove',{connection,...query}),
+  moveQueries:(connection:string,from:string,to:string)=>internals.invoke<void>('queries_move',{connection,from,to}),
   export:(csv:string)=>internals.invoke<boolean>('export_csv',{csv}),
-  window:(action:'minimize'|'maximize'|'close')=>internals.invoke<void>('window_action',{action}),
+  window:(action:'minimize'|'maximize'|'close'|'destroy')=>internals.invoke<void>('window_action',{action}),
+  // Tauri only waits for a listener that names the window.
+  onClose:(handler:()=>void)=>listenEvent(internals,'tauri://close-requested',handler,{kind:'Window',label:'main'}),
   appVersion:()=>internals.invoke<string>('app_version'),
   checkUpdate:()=>internals.invoke<UpdateInfo|null>('check_update'),
   installUpdate:()=>internals.invoke<void>('install_update'),

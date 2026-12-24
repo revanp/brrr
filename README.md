@@ -109,7 +109,8 @@ Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Ser
 - **SQL** — Press **Cmd + Enter** on macOS or **Ctrl + Enter** on Windows and Linux to run the selection or the entire editor. Each execution uses a separate SQL session. Transactions and temporary tables do not carry over between runs.
 - **MongoDB** — Select a collection and enter a JSON filter such as `{"status":"active"}` in **Find filter** mode. Switch to **Database command** to run a command such as `{"ping":1}`. Select a document to inspect its JSON, fields or tree.
 - **Explorer** — Press **/** outside the editor to filter objects. Select a table or collection to preview its data, then use the arrows below the grid to change pages.
-- **Files** — Open or save SQL and JSON files from the editor toolbar. **Export CSV** saves the current grid, including only the visible page of a preview.
+- **Saved queries** — Press **Cmd + S** or **Ctrl + S** to keep a query under a name. It then appears under **Queries** in its database, where you can open, rename or delete it. Opening a query doesn't run it. Saving again updates the same file, and a name that's already taken is only replaced after you confirm. Closing a tab or the app with unsaved text offers **Save**, **Don't save** or **Cancel**. Queries are plain `.sql` files (`.json` for MongoDB) in the `queries` folder of the app data directory, readable only by your user on macOS and Linux. Only text you save is written to disk. Removing a connection deletes its saved queries.
+- **Files** — Open SQL and JSON files, or export a query to one, from the editor toolbar. **Export CSV** saves the current grid, including only the visible page of a preview.
 
 SQL queries and MongoDB finds return up to **500 rows or documents** per run, and table tabs show up to 1,000 per page. Database operations have a 30-second timeout.
 
@@ -127,7 +128,7 @@ To build all platforms, run [CI](.github/workflows/ci.yml) manually in GitHub Ac
 
 ## Code layout
 
-- [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
+- [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `queries.rs`, `types.rs`).
 - [src-tauri/src/main.rs](src-tauri/src/main.rs) is the Tauri v2 desktop shell exposing IPC commands for queries, profiles, native dialogs, CSV export, and window actions.
 - [ui/](ui/) contains the React workspace, unified 4-level Explorer tree, and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.
 
