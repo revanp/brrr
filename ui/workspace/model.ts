@@ -1,7 +1,7 @@
 import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
-import type {Profile,Result,Scope,Entity} from '../../shared/api'
+import type {Condition,Entity,Order,Profile,Result,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
 import {api,ask,get,mac,message,request} from '../api'
 
@@ -46,6 +46,8 @@ export class Connection {
  }
 }
 
+/** A result with changes that aren’t saved yet. `removed` holds the indexes of rows to delete. */
+export interface Draft extends Result{removed?:number[]}
 export class Tab{
  designer=false
  design?:Design
@@ -61,7 +63,7 @@ export class Tab{
  structure?:Result
  indexes?:Result
  foreignKeys?:Result
- draft?:Result
+ draft?:Draft
  checkpoint?:Result
  frozen=''
  // Which result of the run the checkpoint came from, so it’s compared with the same one later.
@@ -73,6 +75,14 @@ export class Tab{
  error=''
  elapsed=0
  offset=0
+ // How a table tab reads its table. The filter applies once it’s asked for, so it’s kept apart from what is being typed.
+ size=50
+ order?:Order
+ conditions:Condition[]=[]
+ any=false
+ applied:{conditions:Condition[];any:boolean}={conditions:[],any:false}
+ // Kept while a page fails to load, so its filter can still be corrected.
+ fields:{name:string;type:string}[]=[]
  mode:'structure'|'results'='results'
  operation:'query'|'command'='query'
  sort=''
@@ -80,9 +90,10 @@ export class Tab{
  filter=''
  inspect?:boolean
  index=0
+ cell=-1
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
- makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
+ makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
  }
  get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
  get mongo(){return this.profile.driver==='mongo'}
@@ -117,9 +128,25 @@ export class Tab{
  show(result:Result){this.result=result;this.index=0;this.mode='results';this.error=''}
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
- this.offset=offset;this.index=0
- return this.execute(run=>get('preview',{...this.scope,offset,run}))
+ this.offset=offset;this.index=0;this.cell=-1
+ const {size:limit,order,applied}=this
+ return this.execute(async run=>{
+ const page=await get('preview',{...this.scope,offset,limit,order,...applied,run})
+ if(page.columns.length&&!this.mongo)this.fields=page.columns.map((name,i)=>({name,type:page.types?.[i]??''}))
+ return page
+ })
  }
+ sortBy(column:string){
+ const {order}=this
+ this.order=order?.column!==column?{column,descending:false}:order.descending?undefined:{column,descending:true}
+ return this.preview()
+ }
+ resize(size:number){this.size=size;return this.preview()}
+ applyFilter(){
+ this.applied={any:this.any,conditions:this.conditions.map(c=>({...c,values:conditionValues(c)}))}
+ return this.preview()
+ }
+ clearFilter(){this.conditions=[];this.any=false;return this.applyFilter()}
  showStructure(){
  const item=this.object
  if(!item)return
@@ -139,6 +166,10 @@ export class Tab{
  this.checkpoint=structuredClone(this.result);this.frozenAt=Math.max(this.results.indexOf(this.result),0);this.frozen=new Date().toLocaleTimeString()
  app.toast('Checkpoint saved')
  }
+}
+/** “One of” is typed as a single text, separated by commas. */
+export function conditionValues({operator,values}:Condition){
+ return operator==='in'?(values[0]??'').split(',').map(v=>v.trim()).filter(Boolean):[...values]
 }
 export interface Run {profile:Connection;database:string;item?:Entity;operation:Tab['operation'];sort:string;limit:number;query:string;time:string;status:string}
 export interface Place {profile:Connection;database:string;schema?:string}

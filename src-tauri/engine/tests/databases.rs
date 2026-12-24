@@ -214,6 +214,145 @@ async fn edits_are_all_or_nothing(driver: &str) {
     assert_eq!(page["types"].as_array().unwrap().len(), 4);
 }
 
+/// The first column of a page, as one string.
+async fn page(db: &Db, table: &str, mut options: Value) -> Result<String, String> {
+    options["action"] = json!("preview");
+    options["object"] = json!(table);
+    let page = db.send(options).await?;
+    let rows = page["rows"].as_array().unwrap().iter();
+    let more = if page["more"] == true { "+" } else { "" };
+    Ok(rows
+        .map(|r| r[0].as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(" ")
+        + more)
+}
+
+async fn tables_are_paged_sorted_and_filtered(driver: &str) {
+    let db = Db::open(driver).await;
+    let collate = if db.schema.is_empty() {
+        " COLLATE utf8mb4_unicode_ci"
+    } else {
+        ""
+    };
+    db.run(&format!("DROP TABLE IF EXISTS paged; CREATE TABLE paged (id bigint PRIMARY KEY, name varchar(50){collate}, price decimal(10,2), at date);
+        INSERT INTO paged VALUES (3, 'Ayu', 1.50, '2024-01-01'), (1, 'O''Reilly', 2.50, '2024-01-02'), (2, '50%_!', 1.50, NULL), (4, NULL, 1.50, '2024-01-04'), (9007199254740993, 'budi', 9, '2025-01-01')"))
+        .await
+        .unwrap();
+    let show = |options: Value| page(&db, "paged", options);
+    let big = "9007199254740993";
+    assert_eq!(show(json!({"limit": 2})).await.unwrap(), "1 2+");
+    assert_eq!(show(json!({"limit": 2, "offset": 4})).await.unwrap(), big);
+    // Equal prices fall back to the key, across pages.
+    let price = json!({"column": "price"});
+    assert_eq!(
+        show(json!({"limit": 2, "order": price})).await.unwrap(),
+        "2 3+"
+    );
+    assert_eq!(
+        show(json!({"limit": 2, "offset": 2, "order": price}))
+            .await
+            .unwrap(),
+        "4 1+"
+    );
+    let filtered = |column: &str, operator: &str, values: &[&str]| {
+        show(json!({"conditions": [{"column": column, "operator": operator, "values": values}]}))
+    };
+    for (column, operator, values, expected) in [
+        ("name", "contains", &["50%_!"][..], "2"),
+        ("name", "contains", &["%"], "2"),
+        ("name", "contains", &["AY"], "3"),
+        ("name", "starts", &["o'"], "1"),
+        ("name", "=", &["O'Reilly"], "1"),
+        ("name", "=", &["' OR 1=1 --"], ""),
+        ("name", "null", &[], "4"),
+        ("name", "in", &["Ayu", "budi"], &format!("3 {big}")),
+        ("id", "=", &[big], big),
+        ("id", ">=", &["4"], &format!("4 {big}")),
+        ("id", "!=", &["4"], &format!("1 2 3 {big}")),
+        ("price", "between", &["2", "2.50"], "1"),
+        ("at", "<", &["2024-01-02"], "3"),
+        ("at", "notnull", &[], &format!("1 3 4 {big}")),
+    ] {
+        assert_eq!(
+            filtered(column, operator, values).await.as_deref(),
+            Ok(expected),
+            "{column} {operator} {values:?}"
+        );
+    }
+    assert!(filtered("id", "=", &["abc"]).await.is_err());
+    assert!(filtered("id; DROP TABLE paged", "=", &["1"]).await.is_err());
+    let either = json!({"any": true, "conditions": [{"column": "id", "operator": "=", "values": ["1"]}, {"column": "name", "operator": "=", "values": ["Ayu"]}]});
+    assert_eq!(show(either).await.unwrap(), "1 3");
+
+    many_rows(&db, "many_paged").await;
+    assert_eq!(
+        page(&db, "many_paged", json!({"limit": 1000}))
+            .await
+            .unwrap()
+            .split(' ')
+            .count(),
+        1000
+    );
+}
+
+/// Rows with every kind of value can be cleared and deleted, but not after someone changed them.
+async fn rows_can_be_deleted_and_set_to_null(driver: &str) {
+    let db = Db::open(driver).await;
+    let columns = if db.schema.is_empty() {
+        "a tinyint(1), b decimal(12,2), c float, d double, e date, f time(3), g datetime(3), h timestamp NULL, j json, k enum('a','b'), l binary(4), m blob, n bit(3), o char(5), p year, q text"
+    } else {
+        "a boolean, b numeric(12,2), c real, d double precision, e date, f time, g timestamp, h timestamptz, j json, k jsonb, l bytea, m uuid, n text[], o char(5), p interval, q text, r json[], s tstzrange, t inet, u point, v xml"
+    };
+    let values = if db.schema.is_empty() {
+        "1, 1.50, 0.1, 1e20, '2024-02-29', '10:11:12.5', '2024-01-01 10:00:00.123', '2024-01-01 10:00:00', '{\"b\": 1.0, \"a\": [1, 2]}', 'b', x'00ff10', x'fffe', 5, 'ab', 2024, 'O''R \\\\ \"x\"'"
+    } else {
+        "true, 1.50, 0.1, 1e20, '2024-02-29', '10:11:12.5', '2024-01-01 10:00:00.123', '2024-01-01 10:00:00+07', '{\"b\": 1.0,  \"a\": [1, 2]}', '{\"a\":1}', '\\x00ff10', gen_random_uuid(), '{a,\"b c\"}', 'ab', '1 day 2 hours', 'O''R \\ \"x\"', array['{\"a\": 1}'::json], '[2024-01-01,2024-02-01)', '10.0.0.1', '(1,2)', '<a>1</a>'"
+    };
+    db.run(&format!("DROP TABLE IF EXISTS typed_rows; CREATE TABLE typed_rows (id int PRIMARY KEY, {columns}); INSERT INTO typed_rows VALUES (1, {values}), (2, {values})"))
+        .await
+        .unwrap();
+    let load = || async {
+        let page = db
+            .send(json!({"action": "preview", "object": "typed_rows"}))
+            .await
+            .unwrap();
+        let names: Vec<String> = serde_json::from_value(page["columns"].clone()).unwrap();
+        let rows = page["rows"].as_array().unwrap().clone();
+        rows.into_iter()
+            .map(|row| {
+                let values = row.as_array().unwrap().clone();
+                Value::Object(names.iter().cloned().zip(values).collect())
+            })
+            .collect::<Vec<_>>()
+    };
+    let apply =
+        |edits: Value| db.send(json!({"action": "apply", "object": "typed_rows", "edits": edits}));
+    let rows = load().await;
+    let remove = |row: &Value| json!({"before": row, "values": {}, "remove": true});
+    assert_eq!(
+        apply(json!([remove(&rows[0])])).await,
+        Ok(Value::Null),
+        "{}",
+        rows[0]
+    );
+
+    // Every nullable column can be cleared, one at a time.
+    for name in rows[1].as_object().unwrap().keys().filter(|n| *n != "id") {
+        let row = load().await.remove(0);
+        let unreadable = db.schema.is_empty() && matches!(name.as_str(), "l" | "m");
+        let result = apply(json!([{"before": row, "values": {name: null}}])).await;
+        assert_eq!(result.is_ok(), !unreadable, "{name}: {result:?}");
+    }
+    assert_eq!(load().await[0]["q"], Value::Null);
+
+    // What was reviewed is no longer there, so neither change is kept.
+    let edit = json!({"before": load().await[0], "values": {"q": "mine"}});
+    let error = apply(json!([edit, remove(&rows[1])])).await.unwrap_err();
+    assert!(error.contains("expected one changed row"), "{error}");
+    assert_eq!(load().await[0]["q"], Value::Null);
+}
+
 macro_rules! on_sql_servers {
     ($($test:ident),*) => {
         mod postgres { $(#[tokio::test] #[ignore = "needs a database"] async fn $test() { super::$test("postgres").await })* }
@@ -225,7 +364,9 @@ on_sql_servers!(
     finishes_statements_after_a_long_read,
     separates_results,
     reports_errors_in_later_statements,
-    edits_are_all_or_nothing
+    edits_are_all_or_nothing,
+    tables_are_paged_sorted_and_filtered,
+    rows_can_be_deleted_and_set_to_null
 );
 
 #[tokio::test]

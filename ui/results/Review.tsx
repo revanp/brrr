@@ -8,7 +8,7 @@ import {observer} from 'mobx-react-lite'
 
 export function Review({t}:{t:Tab}){
  const [changes]=useState(()=>edits(t.result!,t.draft!))
- const missingValues=changes.some(e=>!Object.keys(e.values).length)
+ const missingValues=changes.some(e=>!e.remove&&!Object.keys(e.values).length)
  const [checked,check]=useState(false),[busy,setBusy]=useState(false)
  const [error,fail]=useState(missingValues?'Enter at least one value per new row.':'')
  const [sql,setSQL]=useState('')
@@ -25,8 +25,8 @@ export function Review({t}:{t:Tab}){
  }
  return <Dialog title="Review changes" kind="wide" busy={busy}><div className="dialog-form"><div className="form-body">
  <p>Changes to <strong>{t.object?.name}</strong> in {[t.profile.name,t.database,t.object?.schema].filter(Boolean).join(' / ')}.</p>
- {changes.map(({i,before,values})=><section key={i} className="grid-box"><h3>{before?'Update record '+String(before.id??i+1):'Insert record'}</h3>
- <Grid data={{columns:['Field','Before','After'],rows:Object.entries(values).map(([key,v])=>[key,before?.[key],v])}}/></section>)}
+ {changes.map(({i,before,values,remove})=><section key={i} className="grid-box"><h3 className={remove?'danger':undefined}>{before?(remove?'Delete':'Update')+' record '+String(before.id??i+1):'Insert record'}</h3>
+ <Grid data={remove?{columns:['Field','Value'],rows:Object.entries(before!)}:{columns:['Field','Before','After'],rows:Object.entries(values).map(([key,v])=>[key,before?.[key],v])}}/></section>)}
  {sql&&<><h3>SQL preview</h3><pre>{sql}</pre><label className="toggle"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
  </div>
  <div id="form-feedback" data-tone="err" role="status">{error&&<><strong>We couldn’t save these changes.</strong><code>{error}</code></>}</div>

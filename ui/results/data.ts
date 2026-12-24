@@ -1,11 +1,29 @@
-import type {Edit,Result} from '../../shared/api'
+import type {Condition,Edit,Operator,Result} from '../../shared/api'
 
 export const display=(value:unknown)=>value==null?'NULL':typeof value==='object'?JSON.stringify(value):String(value)
 export function record(columns:string[],row:unknown[]){return Object.fromEntries(columns.map((c,j)=>[c,row[j]]))}
-export function edits(original:Result,draft:Result){
+type Kind='text'|'number'|'time'|'boolean'|'other'
+export function kindOf(type:string):Kind{
+ if(/^(bool|boolean)$/.test(type))return 'boolean'
+ if(/^((big|small|medium|tiny)?int\d?|integer|float\d?|real|double|decimal|numeric|money|oid|year|bit)$/i.test(type))return 'number'
+ if(/^(date|time|timetz|datetime|timestamp|timestamptz|interval)$/.test(type))return 'time'
+ return /(json|xml|bytea|blob|binary|geometry|vector|point|\[\])/.test(type)?'other':'text'
+}
+const operators:Record<Operator,string>={'=':'is','!=':'is not',contains:'contains',starts:'starts with','<':'less than','<=':'at most','>':'greater than','>=':'at least',between:'between',in:'is one of',null:'is NULL',notnull:'is not NULL'}
+const compared:Operator[]=['=','!=','<','<=','>','>=','between','in','null','notnull']
+const offered:Record<Kind,Operator[]>={number:compared,time:compared,text:['contains','starts',...compared],boolean:['=','!=','null','notnull'],other:['contains','starts','null','notnull']}
+export const operatorsFor=(type:string)=>offered[kindOf(type)].map((value):[Operator,string]=>[value,operators[value]])
+/** Keeps what was typed when the operator changes, with as many fields as the new one needs. */
+export function withOperator(c:Condition,operator:Operator):Condition{
+ const count=operator==='null'||operator==='notnull'?0:operator==='between'?2:1
+ return {...c,operator,values:Array.from({length:count},(_,i)=>c.values[i]??'')}
+}
+/** `removed` holds indexes of rows in `original`; new rows always come after those. */
+export function edits(original:Result,draft:Result&{removed?:number[]}){
  const result:(Edit&{i:number})[]=[]
  draft.rows.forEach((row,i)=>{
  const old=original.rows[i]
+ if(old&&draft.removed?.includes(i)){result.push({i,values:{},before:record(original.columns,old),remove:true});return}
  const values=Object.fromEntries(row.flatMap((v,j)=>(old?old[j]!==v:v!==null)?[[original.columns[j],v]]:[]))
  if(!old||Object.keys(values).length)result.push({i,values,before:old&&record(original.columns,old)})
  })

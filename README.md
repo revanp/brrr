@@ -42,7 +42,8 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to 
 - Open **Brrr** in the title bar to choose a connection. Press **⌘ K** or **Ctrl K** to search tabs, database objects and actions.
 - Use **Preferences** to choose Light, Dark or System, adjust the editor and change grid density. Drag the divider above Results to resize the editor.
 - **Run** executes the selection or the whole editor. A run with several statements shows each result in its own tab, and single queries show column types under the names. Each result holds up to 500 rows. **Stop** (**⌘ .** or **Ctrl .**) ends a running query on the server, and closing its tab does too. PostgreSQL undoes everything in that run unless it committed in between; on MySQL, statements that already finished keep their changes. A MongoDB command can't be stopped, so Brrr only stops waiting for it.
-- Select a table in Explorer and double-click a cell to stage an edit. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch.
+- A table opens with 50 rows; choose 5 to 1,000 per page below the grid. Click a column header to sort the whole table ascending, then descending, then back to primary key order. **Filter** adds conditions that the server applies to the whole table when you press Enter or **Apply**.
+- Select a table in Explorer and double-click a cell to stage an edit. Use **Set NULL** and **Delete row** in the toolbar, or right-click a cell. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates and deletes require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch. A delete compares every value in the row that Brrr can show.
 - Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it. **Edit document** loads the latest version and saves only if nobody changed the document in the meantime.
 - Use **Compare** to save a checkpoint, rerun a query in the same tab, then compare loaded rows by a unique column. Open **Schema diagram** from the command palette to see tables and relationships in the selected schema.
 
@@ -102,7 +103,7 @@ Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Ser
 - **Explorer** — Press **/** outside the editor to filter objects. Select a table or collection to preview its data, then use the arrows below the grid to change pages.
 - **Files** — Open or save SQL and JSON files from the editor toolbar. **Export CSV** saves the current grid, including only the visible page of a preview.
 
-SQL queries and MongoDB finds return up to **500 rows or documents** per run. Database operations have a 30-second timeout.
+SQL queries and MongoDB finds return up to **500 rows or documents** per run, and table tabs show up to 1,000 per page. Database operations have a 30-second timeout.
 
 ## Build installers
 

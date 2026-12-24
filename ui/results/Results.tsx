@@ -6,11 +6,13 @@ import {addDocument,download} from '../editor/Editor'
 import {Icon,Tool} from '../Icon'
 import {edits,documents,display,record} from './data'
 import {Grid} from './Grid'
+import {Filter} from './Filter'
+import {clear,remove} from './change'
 import {Inspector} from './Inspector'
 import {Review,Compare} from './Review'
 
 export const Results=observer(function Results({t}:{t:Tab}){
- const [filter,setFilter]=useState(!!t.filter)
+ const [filter,setFilter]=useState(!!t.filter||t.conditions.length>0)
  const result=t.current,structure=t.mode==='structure',mongo=t.mongo
  const docs=useMemo(()=>mongo&&result?.columns?.[0]==='Document'?documents(result):undefined,[mongo,result])
  const data=docs??result
@@ -18,7 +20,9 @@ export const Results=observer(function Results({t}:{t:Tab}){
  const changes=t.draft&&t.result?edits(t.result,t.draft):[]
  const index=Math.min(t.index,Math.max(count-1,0))
  useEffect(()=>{if(!t.loading)t.index=index},[t,index,t.loading])
- const locked=t.loading||!!t.draft
+ const locked=t.loading||!!t.draft,browsing=t.browser&&!structure
+ // Tables are filtered by the server, other results only here.
+ const table=t.browser&&!mongo,filtered=t.applied.conditions.length
  function add(){
  if(!result)return
  t.index=count;t.filter=''
@@ -36,6 +40,8 @@ export const Results=observer(function Results({t}:{t:Tab}){
  const empty=structure||t.loading||t.error||!data||!data.columns.length&&!docs?null
  :unmatched?<div className="state no-rows"><strong>No rows match your filter</strong>Only the {count} loaded rows are searched.<button className="button" id="clearFilter" onClick={()=>t.filter=''}>Clear filter</button></div>
  :count?null
+ :table&&filtered?<div className="state no-rows"><strong>No rows match your filter</strong>The whole {kind} was searched.<button className="button" id="clearFilter" onClick={()=>void t.clearFilter()}>Clear filter</button></div>
+ :browsing&&t.offset?<div className="state no-rows"><strong>No more rows</strong>This page is past the end of the {kind}.<button className="button" onClick={()=>void t.preview()}>First page</button></div>
  :t.browser?<div className="state no-rows"><strong>This {kind} is empty</strong>{t.editable?'Add the first row to get going.':mongo?'Add the first document to get going.':'There’s nothing to show yet.'}
  {t.editable&&<button className="button primary" id="firstRow" onClick={add}>＋ Add row</button>}{mongo&&<button className="button primary" id="firstDocument" onClick={()=>addDocument(t)}>＋ Add document</button>}</div>
  :<div className="state no-rows"><strong>{mongo?'No documents':'No rows'} matched</strong>The query ran fine, it just didn’t find anything.</div>
@@ -46,17 +52,17 @@ export const Results=observer(function Results({t}:{t:Tab}){
  {!mongo&&<button id="structure-view" disabled={locked||!t.object} className={'result-tab'+(structure?' active':'')} onClick={()=>t.showStructure()}><Icon name="columns"/>Structure</button>}</div>
  <span id="result-count">{count} rows</span><div className="result-actions">
  <button id="compare" disabled={!t.result?.columns?.length||structure||locked} onClick={()=>app.modal=<Compare t={t}/>}>❄ Compare</button>
- {t.editable&&<button id="addRow" onClick={add}>＋ Add row</button>}
- <button id="filter" onClick={()=>{if(filter)t.filter='';setFilter(!filter)}}>☷　Filter</button>
+ {t.editable&&<><button id="addRow" onClick={add}>＋ Add row</button><button id="deleteRow" disabled={!count} onClick={()=>remove(t)}>{t.draft?.removed?.includes(index)?'Keep row':'－ Delete row'}</button><button id="setNull" disabled={!count||t.cell<0} onClick={()=>clear(t)}>Set NULL</button></>}
+ <button id="filter" disabled={structure} aria-pressed={filter} onClick={()=>{if(filter)t.filter='';setFilter(!filter)}}>☷　Filter{table&&filtered?' · '+filtered:''}</button>
  <button className="button export-button" id="export" disabled={locked||!result?.columns?.length} onClick={save}><Icon name="download"/>Export CSV</button></div></div>
- {filter&&<input autoFocus id="filterText" placeholder="Filter loaded rows…" value={t.filter} onChange={e=>t.filter=e.target.value}/>}
+ {filter&&!structure&&(table?<Filter t={t}/>:<input autoFocus id="filterText" placeholder="Filter loaded rows…" value={t.filter} onChange={e=>t.filter=e.target.value}/>)}
  <div className="split"><div id="output" className="output" aria-live="polite">
- {empty&&!data?.columns.length?empty:t.loading||t.error||!data?.columns?.length?<div className="state">{t.error||(!result&&!t.loading?'Run a query or select a table.':status)}{t.running&&t.browser&&!mongo&&<button className="button" id="stop-preview" disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>}</div>:structure?<div className="structure-view">
+ {empty&&!data?.columns.length?empty:t.loading||t.error||!data?.columns?.length?<div className="state">{t.error||(!result&&!t.loading?'Run a query or select a table.':status)}{t.running&&t.browser&&!mongo&&<button className="button" id="stop-preview" disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>}{!!t.error&&browsing&&t.order&&<button className="button" id="clear-sort" onClick={()=>{t.order=undefined;void t.preview()}}>Remove sorting</button>}</div>:structure?<div className="structure-view">
  <section className="structure-section"><h4>Columns <small>{count}</small></h4><Grid data={data} t={t}/></section>
  <section className="structure-section"><h4>Indexes <small>{t.indexes?.rows.length??0}</small></h4>{t.indexes?.rows.length?<table className="data-grid"><thead><tr>{t.indexes.columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{t.indexes.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{display(v)}</td>)}</tr>)}</tbody></table>:<div className="structure-empty">No indexes found</div>}</section>
  <section className="structure-section"><h4>Foreign keys <small>{t.foreignKeys?.rows.length??0}</small></h4>{t.foreignKeys?.rows.length?<table className="data-grid"><thead><tr>{t.foreignKeys.columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{t.foreignKeys.rows.map((r,i)=><tr key={i}>{r.map((v,j)=><td key={j}>{display(v)}</td>)}</tr>)}</tbody></table>:<div className="structure-empty">No foreign keys found</div>}</section>
  </div>:<><Grid data={data} t={t}/>{empty}</>}</div>
  {!t.loading&&!t.error&&data&&count>0&&(t.inspect??!!docs)&&<Inspector t={t} count={count} doc={docs?.docs[index]??record(data.columns,data.rows[index])}/>}</div>
- {changes.length>0&&<div id="pending" className="bar"><span>●　{changes.length} pending changes</span><button className="button" onClick={()=>t.draft=undefined}>Discard</button><button className="button primary" onClick={()=>app.modal=<Review t={t}/>}>Review changes</button></div>}
- <div className="result-footer"><span id="result-status">{status}</span><div className="pagination"><Tool id="back" title="Previous page" name="left" disabled={locked||!t.browser||structure||!t.offset} onClick={()=>t.preview(t.offset-500)}/><span id="page">Page {1+t.offset/500}</span><Tool id="next" name="chevron" title="Next page" disabled={locked||!t.browser||structure||!result?.more} onClick={()=>t.preview(t.offset+500)}/></div></div></section>
+ {changes.length>0&&<div id="pending" className="bar"><span>●　{changes.length} pending {changes.length===1?'change':'changes'}</span><button className="button" onClick={()=>t.draft=undefined}>Discard</button><button className="button primary" onClick={()=>app.modal=<Review t={t}/>}>Review changes</button></div>}
+ <div className="result-footer"><span id="result-status">{status}</span><div className="pagination">{browsing&&<select id="page-size" aria-label="Rows per page" disabled={locked} value={t.size} onChange={e=>void t.resize(Number(e.target.value))}>{[5,10,50,100,500,1000].map(n=><option key={n} value={n}>{n} rows</option>)}</select>}<Tool id="back" title="Previous page" name="left" disabled={locked||!t.browser||structure||!t.offset} onClick={()=>t.preview(Math.max(0,t.offset-t.size))}/><span id="page">Page {1+t.offset/t.size}</span><Tool id="next" name="chevron" title="Next page" disabled={locked||!t.browser||structure||!result?.more} onClick={()=>t.preview(t.offset+t.size)}/></div></div></section>
 })

@@ -103,7 +103,7 @@ Edit data dan perubahan pada tabel yang sudah ada ditinjau sebelum dijalankan. P
 | ID | Kebutuhan |
 | --- | --- |
 | HSL-1 | Grid hasil dengan jumlah baris, durasi, penanda data lanjutan, dan filter atas baris yang sudah dimuat. |
-| HSL-2 | Pratinjau tabel per halaman berisi 500 baris. |
+| HSL-2 | Pratinjau tabel per halaman berisi 500 baris. Di v0.4: 50 baris, dengan pilihan 5–1.000, sort lewat header, dan filter di server. |
 | HSL-3 | Inspector untuk field dan JSON, serta tampilan tree untuk MongoDB. |
 | HSL-4 | Checkpoint hasil dan perbandingan dengan hasil terbaru (ditambah, dihapus, diubah) berdasarkan kolom unik. |
 | HSL-5 | Ekspor CSV untuk baris yang sedang dimuat. |
@@ -112,7 +112,7 @@ Edit data dan perubahan pada tabel yang sudah ada ditinjau sebelum dijalankan. P
 
 | ID | Kebutuhan |
 | --- | --- |
-| EDT-1 | Mengubah sel dan menambah baris pada base table SQL. Perubahan ditampung sebagai draf. |
+| EDT-1 | Mengubah sel dan menambah baris pada base table SQL. Di v0.4 juga menghapus baris dan mengisi `NULL`. Perubahan ditampung sebagai draf. |
 | EDT-2 | Tinjauan menampilkan nilai sebelum/sesudah dan pratinjau SQL, lalu meminta konfirmasi eksplisit. |
 | EDT-3 | Update memerlukan primary key. Edit dan impor di MySQL memerlukan InnoDB. |
 | EDT-4 | Semua perubahan berjalan dalam satu transaksi. Bila satu pernyataan tidak mengubah tepat satu baris, seluruh batch di-rollback. |
@@ -179,6 +179,7 @@ Di PostgreSQL dan MySQL, database yang dipakai profil untuk masuk tidak bisa dih
 | Batas | Nilai |
 | --- | --- |
 | Baris/dokumen per eksekusi | 500 |
+| Baris per halaman tab tabel (v0.4) | 1.000 |
 | Waktu operasi database | 30 detik |
 | Ukuran permintaan dari UI | Sekitar 8 MiB |
 | Impor CSV | 5 MiB, 5.000 baris, 256 kolom |
@@ -222,8 +223,6 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 
 | Prioritas | Celah | Dampak | Bukti |
 | --- | --- | --- | --- |
-| P2 | Tidak ada tombol hapus baris SQL atau cara mengisi `NULL` pada sel yang sudah berisi. | Pengguna harus menulis SQL manual. | Kode |
-| P2 | Pratinjau tabel per halaman tidak memakai `ORDER BY`. | Baris bisa terulang atau terlewat saat berpindah halaman. | Kode |
 | P2 | Menutup tab query atau aplikasi tidak memperingatkan soal teks yang belum disimpan. | Query yang sedang ditulis bisa hilang. | Kode |
 | P2 | Isian **Client private key** tidak dipakai untuk MongoDB. | Mutual TLS hanya berjalan bila berkas sertifikat klien juga memuat kuncinya. | Kode |
 | P2 | Aplikasi macOS belum dinotarisasi. | macOS dapat memblokir aplikasi saat pertama kali dibuka. | Kode |
@@ -238,6 +237,8 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 - **Server name** dipakai di ketiga engine. Lewat SSH, nama bawaannya adalah host database, bukan `127.0.0.1`.
 - **Max connections** berlaku di MySQL.
 - **Edit document** MongoDB menolak menyimpan bila dokumen sudah berubah, dan tipe angka tetap utuh. Angka di atas 2^53 juga tampil utuh.
+- Baris SQL bisa dihapus dan sel bisa diisi `NULL`, lewat tinjauan yang sama dengan edit.
+- Tab tabel diurutkan berdasarkan primary key, jadi baris tidak terulang atau terlewat saat berpindah halaman.
 
 **Celah v0.2.0 yang sudah ditutup** (semuanya dirilis di v0.3.0)
 
