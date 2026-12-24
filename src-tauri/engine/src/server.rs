@@ -37,6 +37,11 @@ impl Server {
         Self::default()
     }
 
+    /// Lets go of every connection, which deletes the temporary copies of CSV files.
+    pub async fn close_all(&self) {
+        self.connections.write().await.clear();
+    }
+
     pub async fn handle(&self, req: Request) -> Result<Value, String> {
         if req.action == "cancel" {
             let run = self.runs.lock().unwrap().get(&req.run).cloned();

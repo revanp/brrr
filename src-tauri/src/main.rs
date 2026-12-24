@@ -9,7 +9,7 @@ use brrr_engine::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, MenuItemKind};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use updater::PendingUpdate;
 
@@ -281,6 +281,12 @@ fn main() {
             updater::check_update,
             updater::install_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Brrr");
+        .build(tauri::generate_context!())
+        .expect("error while running Brrr")
+        .run(|app, event| {
+            // The process ends right after this, without dropping any state.
+            if matches!(event, RunEvent::Exit) {
+                tauri::async_runtime::block_on(app.state::<AppState>().server.close_all());
+            }
+        });
 }
