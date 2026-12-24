@@ -6,6 +6,7 @@ import {app,type Connection} from '../workspace/model'
 import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
+import {isLocal} from '../engines'
 import {systemDatabases} from '../schema'
 import {CreateDatabase} from '../tables/CreateDatabase'
 import {CreateSchema} from '../tables/CreateSchema'
@@ -19,13 +20,14 @@ export type Action=[string,()=>unknown,Glyph?]
 export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
- if(p.connected)actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ if(p.connected&&!isLocal(p.driver))actions.unshift(['Create database',()=>createDatabase(p),'plus'])
  for(const name of app.folders)if(name!==p.folder)actions.push(['Move to '+name,()=>app.arrange({[p.id]:name}),'folder'])
  if(p.folder)actions.push(['Move out of '+p.folder,()=>app.arrange({[p.id]:null}),'folder'])
  actions.push(['Remove connection',()=>app.forget(p),'x'])
  return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
+ if(isLocal(p.driver))return item&&/^view$/i.test(item.kind)?[['Show definition',()=>openView(p,db,item),'columns']]:[]
  const target={p,db,item,schema:item?.schema||(app.place?.profile===p&&app.place.database===db&&app.place.schema)||'public'},mongo=p.driver==='mongo'
  const open=(task:Task,glyph:Glyph='table',scope:Target=target):Action=>[mongo?titles[task].replace('table','collection'):titles[task],()=>{app.modal=<TableDialog task={task} target={scope}/>},glyph]
  const create:Action=mongo?open('create','plus',{...target,item:undefined}):['Create table',()=>app.design(p,db,target.schema),'plus']
@@ -105,7 +107,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  if(items&&!app.filter)for(const name of p.schemas.get(db)??[])groups.set(name,[])
  for(const item of items??[]){
  if(!(item.schema+'.'+item.name).toLowerCase().includes(app.filter.toLowerCase()))continue
- const name=p.driver==='mongo'?'Collections':p.driver==='mysql'?'Tables & views':item.schema
+ const name=p.driver==='mongo'?'Collections':p.driver==='postgres'?item.schema:'Tables & views'
  if(!groups.has(name))groups.set(name,[])
  groups.get(name)!.push(item)
  }
@@ -114,7 +116,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const title=app.alias(p,db)
  return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(p.driver==='postgres'&&place.schema)} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
- {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.<button onClick={()=>invoke(tableActions(p,db)[0][1])}>{tableActions(p,db)[0][0]}</button></>}</div>}
+ {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.{tableActions(p,db).slice(0,1).map(([name,fn])=><button key={name} onClick={()=>invoke(fn)}>{name}</button>)}</>}</div>}
  {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" selected={p.driver==='postgres'&&selected&&!browsing&&place.schema===name} onClick={()=>{
  if(opened.includes(name))return set(opened.filter(x=>x!==name))
  set([...opened,name])

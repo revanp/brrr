@@ -4,6 +4,7 @@ import type {EditorState} from '@codemirror/state'
 import type {Condition,Entity,Order,Profile,Result,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
 import {api,ask,get,mac,message,request} from '../api'
+import {isLocal} from '../engines'
 
 configure({enforceActions:'never'})
 export class Connection {
@@ -100,7 +101,7 @@ export class Tab{
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get latest(){return this.checkpoint?this.results[this.frozenAt]:this.result}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
- get editable(){return this.browser&&!this.mongo&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
+ get editable(){return this.browser&&!this.mongo&&this.profile.driver!=='csv'&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
  async execute(operation:(run:string)=>Promise<Result|Result[]>,mode:'structure'|'results'='results'){
  if(this.loading||this.draft)return
  this.mode=mode; this.loading=true; this.error=''; this.stopping=this.stopped=false
@@ -291,6 +292,8 @@ class Workspace{
  this.last={profile:p,database:''}
  p.databases=await get('databases',{connection:p.id})
  this.guideStep('connect')
+ // A file only has one database, so there’s nothing to choose.
+ if(isLocal(p.driver))await this.database(p,p.databases[0])
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
  }
@@ -327,7 +330,7 @@ class Workspace{
  async forget(p:Connection){
  const tabs=this.tabs.filter(t=>t.profile===p)
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
- if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? The databases on the server aren’t touched.'))return false
+ if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? '+(isLocal(p.driver)?'Your files aren’t touched.':'The databases on the server aren’t touched.')))return false
  await api.remove(p.id)
  this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)

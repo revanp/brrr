@@ -1,3 +1,5 @@
+use crate::csv;
+use crate::sqlite;
 use crate::ssh::SshTunnel;
 use crate::tls::{PgTls, TlsForwarder};
 use crate::types::{Request, Settings};
@@ -33,6 +35,10 @@ pub enum Connection {
         /// Kept for as long as the client needs it.
         _forwarder: Option<TlsForwarder>,
     },
+    Sqlite {
+        path: PathBuf,
+    },
+    Csv(Arc<csv::Source>),
 }
 
 impl Connection {
@@ -41,6 +47,8 @@ impl Connection {
             Self::Postgres { .. } => "postgres",
             Self::Mysql { .. } => "mysql",
             Self::Mongo { .. } => "mongo",
+            Self::Sqlite { .. } => "sqlite",
+            Self::Csv(_) => "csv",
         }
     }
 
@@ -62,6 +70,8 @@ impl Connection {
                     t.close().await;
                 }
             }
+            // Every request opens the file itself.
+            Self::Sqlite { .. } | Self::Csv(_) => {}
         }
     }
 }
@@ -448,6 +458,22 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 tunnel,
                 _forwarder: forwarder,
             })
+        }
+        "sqlite" => {
+            let path = PathBuf::from(&settings.file);
+            let opened = path.clone();
+            tokio::task::spawn_blocking(move || sqlite::test(&opened))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok(Connection::Sqlite { path })
+        }
+        "csv" => {
+            let source = Arc::new(csv::Source::new(settings)?);
+            let opened = source.clone();
+            tokio::task::spawn_blocking(move || opened.database(false))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok(Connection::Csv(source))
         }
         _ => Err("unsupported database driver".to_string()),
     }

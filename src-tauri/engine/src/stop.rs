@@ -2,8 +2,9 @@ use crate::connection::pg_message;
 use crate::tls::PgTls;
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn as MysqlConn, Opts};
+use rusqlite::InterruptHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::{CancelToken, NoTls};
@@ -12,7 +13,7 @@ use tokio_postgres::{CancelToken, NoTls};
 pub const MYSQL_SERVER: &str = "SELECT CONCAT_WS(':', @@server_id, @@hostname, @@port)";
 const MYSQL_INTERRUPTED: u16 = 1317;
 
-/// How to stop a running statement. The connection that runs it is busy, so both engines need a second one.
+/// How to stop a running statement. The connection that runs it is busy, so servers need a second one.
 #[derive(Clone)]
 pub enum Stop {
     Postgres {
@@ -25,11 +26,15 @@ pub enum Stop {
         /// What `MYSQL_SERVER` returned there, because ids only mean something on their own server.
         server: String,
     },
+    Sqlite(Arc<InterruptHandle>),
 }
 
 /// What a request and the code that may stop it know about each other.
+#[derive(Default, Clone)]
+pub struct Control(Arc<State>);
+
 #[derive(Default)]
-pub struct Control {
+struct State {
     stop: Mutex<Option<Stop>>,
     requested: AtomicBool,
     interrupted: AtomicBool,
@@ -38,26 +43,26 @@ pub struct Control {
 impl Control {
     /// Called just before the first statement, so there is something to stop.
     pub fn arm(&self, stop: Stop) {
-        *self.stop.lock().unwrap() = Some(stop);
+        *self.0.stop.lock().unwrap() = Some(stop);
     }
 
     pub fn stop(&self) -> Option<Stop> {
-        self.stop.lock().unwrap().clone()
+        self.0.stop.lock().unwrap().clone()
     }
 
     pub fn request(&self) {
-        self.requested.store(true, Ordering::SeqCst);
+        self.0.requested.store(true, Ordering::SeqCst);
     }
 
     /// Whether the statement ended because it was stopped, not because of a mistake in it.
     pub fn interrupted(&self) -> bool {
-        self.interrupted.load(Ordering::SeqCst)
+        self.0.interrupted.load(Ordering::SeqCst)
     }
 
     /// Stops between two statements, where the server has nothing to cancel.
     pub fn check(&self) -> Result<(), String> {
-        if self.requested.load(Ordering::SeqCst) {
-            self.interrupted.store(true, Ordering::SeqCst);
+        if self.0.requested.load(Ordering::SeqCst) {
+            self.0.interrupted.store(true, Ordering::SeqCst);
             return Err("Query stopped.".to_string());
         }
         Ok(())
@@ -73,14 +78,25 @@ impl Control {
 
     pub fn pg_error(&self, error: &tokio_postgres::Error) -> String {
         if error.code() == Some(&SqlState::QUERY_CANCELED) {
-            self.interrupted.store(true, Ordering::SeqCst);
+            self.0.interrupted.store(true, Ordering::SeqCst);
         }
         pg_message(error)
     }
 
+    pub fn sqlite_error(&self, error: &rusqlite::Error) -> String {
+        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+            self.0.interrupted.store(true, Ordering::SeqCst);
+        }
+        match error {
+            // Its own text repeats the whole query.
+            rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
+            other => other.to_string(),
+        }
+    }
+
     pub fn mysql_error(&self, error: &mysql_async::Error) -> String {
         if matches!(error, mysql_async::Error::Server(e) if e.code == MYSQL_INTERRUPTED) {
-            self.interrupted.store(true, Ordering::SeqCst);
+            self.0.interrupted.store(true, Ordering::SeqCst);
         }
         error.to_string()
     }
@@ -100,6 +116,10 @@ impl Stop {
                 None => token.cancel_query(NoTls).await,
             }
             .map_err(|e| pg_message(&e)),
+            Self::Sqlite(handle) => {
+                handle.interrupt();
+                Ok(())
+            }
             Self::Mysql { opts, id, server } => {
                 // Outside the pool, which may have no connection to spare.
                 let mut conn = MysqlConn::new(opts.clone())

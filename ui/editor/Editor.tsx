@@ -13,7 +13,7 @@ import {
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
-import { sql, PostgreSQL, MySQL } from '@codemirror/lang-sql';
+import { sql, PostgreSQL, MySQL, SQLite } from '@codemirror/lang-sql';
 import { json } from '@codemirror/lang-json';
 
 const dialect = new Compartment();
@@ -48,7 +48,7 @@ const highlighting = syntaxHighlighting(
   ]),
 );
 function extensions(driver:Driver) {
-  return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : PostgreSQL });
+  return driver === 'mongo' ? json() : sql({ dialect: driver === 'mysql' ? MySQL : driver === 'postgres' ? PostgreSQL : SQLite });
 }
 function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
@@ -83,6 +83,7 @@ import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
+import {isLocal} from '../engines'
 import {ask,get,mac,message} from '../api'
 import {indent} from './json'
 import {run} from './run'
@@ -139,7 +140,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  const text=()=>view.current!.state.doc.toString()
  function reformat(){
  try{
- const value=t.mongo?indent(text()):format(text(),{language:t.profile.driver==='mysql'?'mysql':'postgresql',keywordCase:'upper'})
+ const value=t.mongo?indent(text()):format(text(),{language:t.profile.driver==='mysql'?'mysql':t.profile.driver==='postgres'?'postgresql':'sqlite',keywordCase:'upper'})
  view.current!.dispatch({changes:{from:0,to:text().length,insert:value}})
  }catch(e){app.toast(message(e))}
  }
@@ -150,7 +151,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
- <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,'EXPLAIN '+text(),'Explain')}>Explain</button>
+ <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
  {t.running?<button className="button" id="stop" title={'Stop ('+(mac?'⌘':'Ctrl')+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{

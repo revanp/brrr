@@ -3,6 +3,7 @@ import {observer} from 'mobx-react-lite'
 import {app,type Place} from './model'
 import {MenuRow,invoke,tableActions,type Action} from '../connections/Explorer'
 import {Icon} from '../Icon'
+import {isLocal} from '../engines'
 
 const kindOf=(kind:string)=>/^base table$/i.test(kind)?'Table':kind.charAt(0).toUpperCase()+kind.slice(1).toLowerCase()
 
@@ -19,12 +20,12 @@ export const Objects=observer(function Objects({at}:{at:Place}){
  const noun=p.driver==='mongo'?'collection':'table'
  const actions=item?tableActions(p,db,item):[]
  const edit=actions.find(([name])=>/^(Edit|Rename|Show)/.test(name)),drop=actions.find(([name])=>name.startsWith('Drop'))
- const create:Action|undefined=choosing?undefined:schema?['Create table',()=>app.design(p,db,schema)]:tableActions(p,db)[0]
+ const create:Action|undefined=choosing||isLocal(p.driver)?undefined:schema?['Create table',()=>app.design(p,db,schema)]:tableActions(p,db)[0]
  const button=(id:string,label:string,fn?:Action[1])=><button key={id} id={id} className="button" disabled={!fn} onClick={()=>fn&&void invoke(fn)}>{label}</button>
  const count=choosing?schemas.length:shown.length
  return <section className="objects" aria-label="Objects">
  <div className="editor-toolbar"><div className="crumbs"><Icon name="database"/><strong>{app.alias(p,db)}</strong>{schema&&p.driver==='postgres'&&<><Icon name="chevron"/><span>{schema}</span></>}</div>
- <div className="toolbar-actions">{!choosing&&<>{button('object-open','Open '+noun,item&&(()=>app.open(p,db,item)))}{button('object-edit',edit?.[0]??(noun==='table'?'Edit table':'Rename collection'),edit?.[1])}{button('object-create',create![0],create![1])}{button('object-drop',drop?.[0]??'Drop '+noun,drop?.[1])}</>}
+ <div className="toolbar-actions">{!choosing&&<>{button('object-open','Open '+noun,item&&(()=>app.open(p,db,item)))}{isLocal(p.driver)?edit&&button('object-edit',...edit.slice(0,2) as [string,Action[1]]):<>{button('object-edit',edit?.[0]??(noun==='table'?'Edit table':'Rename collection'),edit?.[1])}{button('object-create',create![0],create![1])}{button('object-drop',drop?.[0]??'Drop '+noun,drop?.[1])}</>}</>}
  <label className="search"><Icon name="search"/><input aria-label="Search objects" placeholder="Search…" value={search} onChange={e=>set(e.target.value)}/></label></div></div>
  <div className="objects-list">
  <div className="objects-head"><span>Name</span><span>{choosing?'Objects':'Type'}</span></div>

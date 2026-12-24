@@ -71,6 +71,27 @@ fn incomparable(kind: &str) -> bool {
     )
 }
 
+enum Affinity {
+    Number,
+    Text,
+    None,
+}
+
+/// What SQLite converts values to in a column of this type: <https://sqlite.org/datatype3.html>.
+fn affinity(kind: &str) -> Affinity {
+    let kind = kind.to_uppercase();
+    let has = |parts: &[&str]| parts.iter().any(|part| kind.contains(part));
+    if has(&["INT"]) {
+        Affinity::Number
+    } else if has(&["CHAR", "CLOB", "TEXT"]) {
+        Affinity::Text
+    } else if kind.is_empty() || has(&["BLOB"]) || kind == "ANY" {
+        Affinity::None
+    } else {
+        Affinity::Number
+    }
+}
+
 /// MySQL types whose bytes are shown as text, so what was shown can't be compared.
 fn unreadable(kind: &str) -> bool {
     kind.ends_with("blob")
@@ -184,6 +205,18 @@ fn plan_condition(
 
     let mut bound = Vec::with_capacity(values.len());
     for value in values {
+        if driver == "sqlite" && matches!(affinity(&column.kind), Affinity::None) {
+            // Such a column compares a number only with a number.
+            let number = value.trim().parse::<i64>().map(Value::from);
+            let number = number.or_else(|_| value.trim().parse::<f64>().map(Value::from));
+            bound.push(placeholder(
+                number
+                    .ok()
+                    .filter(|v| !v.is_null())
+                    .unwrap_or_else(|| value.clone().into()),
+            ));
+            continue;
+        }
         if driver != "mysql" || !column.numeric() {
             bound.push(placeholder(Value::String(value.clone())));
             continue;
@@ -229,10 +262,10 @@ pub fn plan_edit(
     let mut args = Vec::new();
     let mut bind = |v: Value| -> String {
         args.push(v);
-        if driver == "mysql" {
-            "?".to_string()
-        } else {
+        if driver == "postgres" {
             format!("${}", args.len())
+        } else {
+            "?".to_string()
         }
     };
 
@@ -298,9 +331,33 @@ pub fn plan_edit(
             }
             col = format!("BINARY {col}");
         }
-        let kind = columns.iter().find(|c| c.name == key).map(|c| &c.kind);
-        if driver == "postgres" && kind.is_some_and(|kind| incomparable(kind)) {
+        let kind = columns
+            .iter()
+            .find(|c| c.name == key)
+            .map_or("", |c| c.kind.as_str());
+        if driver == "postgres" && incomparable(kind) {
             col.push_str("::text");
+        }
+        if driver == "sqlite" {
+            match affinity(kind) {
+                Affinity::Number => {}
+                // The column may ignore case, which would hide someone else's change.
+                Affinity::Text => {
+                    if keys.contains(&key) {
+                        where_clauses.push(format!("{col} = {}", bind(value.clone())));
+                    }
+                    col.push_str(" COLLATE BINARY");
+                }
+                // Nothing converts what was shown back to the type it is stored as.
+                Affinity::None => {
+                    where_clauses.push(format!(
+                        "(CAST({col} AS TEXT) = {} OR quote({col}) = {})",
+                        bind(value.clone()),
+                        bind(value.clone())
+                    ));
+                    continue;
+                }
+            }
         }
         where_clauses.push(format!("{col} = {}", bind(value.clone())));
     }

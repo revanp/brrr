@@ -1569,6 +1569,22 @@ dialog .dialog-actions .button{height:34px;padding:0 14px;font-size:12.5px;font-
 .current .driver-icon.mongo svg {
   color: #13aa52;
 }
+.driver-icon.sqlite,
+.current .driver-icon.sqlite svg {
+  color: #0f80cc;
+}
+.driver-icon.csv,
+.current .driver-icon.csv svg {
+  color: #1d7f47;
+}
+.dark .driver-icon.sqlite,
+.dark .current .driver-icon.sqlite svg {
+  color: #7cc7f5;
+}
+.dark .driver-icon.csv,
+.dark .current .driver-icon.csv svg {
+  color: #6fd39a;
+}
 .dark .driver-icon.postgres,
 .dark .current .driver-icon.postgres svg {
   color: #60a5fa;

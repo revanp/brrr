@@ -1,5 +1,6 @@
 import type {Edit,Entity} from '../../shared/api'
 import {api,get,message} from '../api'
+import {isLocal} from '../engines'
 import {schemaStatement,type Change} from '../schema'
 import {app,same,type Connection,type Tab} from '../workspace/model'
 
@@ -41,6 +42,7 @@ export function plan(target:Target,change:Operation,alias?:string):Plan{
  const command=item?{renameCollection:db+'.'+item.name,to:db+'.'+name,dropTarget:false}:{create:collection}
  return {change,command:JSON.stringify(command,null,2)}
  }
+ if(isLocal(p.driver))throw Error('Brrr can’t change tables here yet. Use a query instead.')
  const sql=schemaStatement(p.driver,db,{schema,original:item?.name,...change})
  return {change,sql,alias}
 }

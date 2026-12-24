@@ -1,4 +1,4 @@
-export type Driver='postgres'|'mysql'|'mongo'
+export type Driver='postgres'|'mysql'|'mongo'|'sqlite'|'csv'
 export interface Profile { id:string; name:string;driver:Driver;folder?:string }
 export interface Config {uri:string;settings?:Record<string,string|boolean|number>}
 export interface Entity {name:string;schema:string;kind:string}
@@ -43,7 +43,7 @@ export interface Bridge{
  request<K extends Op>(request:Request<K>):Promise<Reply<K>>
  profiles():Promise<Profile[]>
  config(id:string):Promise<Config|null>
- pickFile():Promise<string|undefined>
+ pickFile(folder?:boolean):Promise<string|undefined>
  save(profile:Profile&Config):Promise<{persistent:boolean}>
  arrange(folders:Record<string,string|null>):Promise<void>
  remove(id:string):Promise<void>

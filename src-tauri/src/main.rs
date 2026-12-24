@@ -96,12 +96,17 @@ async fn db_request(state: State<'_, AppState>, mut req: Request) -> Result<Repl
 }
 
 #[tauri::command]
-async fn pick_file(app: AppHandle) -> Result<Option<String>, String> {
+async fn pick_file(app: AppHandle, folder: bool) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_file(move |file| {
+    let picked = move |file: Option<tauri_plugin_dialog::FilePath>| {
         let path = file.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned());
         let _ = tx.send(path);
-    });
+    };
+    if folder {
+        app.dialog().file().pick_folder(picked);
+    } else {
+        app.dialog().file().pick_file(picked);
+    }
     rx.await.map_err(|_| "file picker cancelled".to_string())
 }
 

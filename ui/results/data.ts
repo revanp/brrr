@@ -3,7 +3,9 @@ import type {Condition,Edit,Operator,Result} from '../../shared/api'
 export const display=(value:unknown)=>value==null?'NULL':typeof value==='object'?JSON.stringify(value):String(value)
 export function record(columns:string[],row:unknown[]){return Object.fromEntries(columns.map((c,j)=>[c,row[j]]))}
 type Kind='text'|'number'|'time'|'boolean'|'other'
-export function kindOf(type:string):Kind{
+export function kindOf(declared:string):Kind{
+ // SQLite reports types the way they were written, such as decimal(9,2).
+ const type=declared.replace(/\s*\(.*/,'')
  if(/^(bool|boolean)$/.test(type))return 'boolean'
  if(/^((big|small|medium|tiny)?int\d?|integer|float\d?|real|double|decimal|numeric|money|oid|year|bit)$/i.test(type))return 'number'
  if(/^(date|time|timetz|datetime|timestamp|timestamptz|interval)$/.test(type))return 'time'

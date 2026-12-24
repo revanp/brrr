@@ -11,6 +11,8 @@ export const systemDatabases = {
   postgres: [],
   mysql: ['information_schema', 'mysql', 'performance_schema', 'sys'],
   mongo: ['admin', 'config', 'local'],
+  sqlite: [],
+  csv: [],
 } as Record<Driver, string[]>;
 
 export interface DatabaseOptions {owner?:string;encoding?:string;collation?:string;ctype?:string}
