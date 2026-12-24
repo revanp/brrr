@@ -1,4 +1,5 @@
 use crate::connection::{connect_pg, open, pg_message, Connection};
+use crate::sqlite;
 use crate::stop::{is_plain_read, Control, Stop, MYSQL_SERVER};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{
@@ -78,7 +79,7 @@ impl Server {
         };
         control.request();
         let stop = control.stop();
-        let mysql = matches!(stop, Some(Stop::Mysql { .. }));
+        let keeps = matches!(stop, Some(Stop::Mysql { .. } | Stop::Sqlite(_)));
         if let Some(stop) = stop {
             // One try can arrive between two statements, or reach another server behind the same address.
             let mut ended = None;
@@ -104,7 +105,7 @@ impl Server {
         } else {
             "Query stopped."
         };
-        Err(if mysql {
+        Err(if keeps {
             format!("{reason} Statements that had already finished keep their changes.")
         } else {
             reason.to_string()
@@ -181,6 +182,25 @@ impl Server {
             }
             Connection::Mysql { pool, .. } => handle_mysql(pool, &req, control).await,
             Connection::Mongo { client, .. } => handle_mongo(client, &req).await,
+            Connection::Sqlite { path } => {
+                let (path, control) = (path.clone(), control.clone());
+                tokio::task::spawn_blocking(move || sqlite::handle(&path, false, &req, &control))
+                    .await
+                    .map_err(|e| e.to_string())?
+            }
+            Connection::Csv(source) => {
+                if matches!(req.action.as_str(), "plan" | "apply") {
+                    return Err("CSV files are read-only".to_string());
+                }
+                let (source, control) = (source.clone(), control.clone());
+                tokio::task::spawn_blocking(move || {
+                    // The list of objects is what Refresh asks for.
+                    let database = source.database(req.action == "objects")?;
+                    sqlite::handle(&database, true, &req, &control)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            }
         }
     }
 }
@@ -426,7 +446,7 @@ async fn handle_postgres(
 }
 
 /// The result callers mean when they expect one: the first with columns, or else the last statement's.
-fn primary(mut results: Vec<QueryResult>) -> QueryResult {
+pub(crate) fn primary(mut results: Vec<QueryResult>) -> QueryResult {
     match results.iter().position(|r| !r.columns.is_empty()) {
         Some(index) => results.swap_remove(index),
         None => results

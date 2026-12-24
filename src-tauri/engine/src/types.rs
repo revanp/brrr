@@ -51,6 +51,16 @@ pub struct Settings {
     pub cert_key: String,
     #[serde(default, alias = "serverName", alias = "server_name")]
     pub server_name: String,
+    /// The path of a SQLite database, or of a CSV file or a folder with several.
+    #[serde(default)]
+    pub file: String,
+    /// How to read CSV files. Whatever is empty is detected.
+    #[serde(default)]
+    pub delimiter: String,
+    #[serde(default)]
+    pub header: String,
+    #[serde(default)]
+    pub types: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
