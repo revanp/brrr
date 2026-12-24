@@ -1,7 +1,7 @@
 import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
-import type {Condition,Entity,Order,Profile,Result,SavedQuery,Scope} from '../../shared/api'
+import type {Condition,Diagram,Entity,Order,Profile,Result,SavedQuery,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
 import {api,ask,get,mac,message,request} from '../api'
 import {isLocal} from '../engines'
@@ -15,6 +15,8 @@ export class Connection {
  schemas=observable.map<string,string[]>([],{deep:false})
  objects=observable.map<string,Entity[]>([],{deep:false})
  failed=observable.map<string,string>()
+ // Columns by database, then schema, for completion in the editor. Each schema is read when a query needs it.
+ fields=observable.map<string,Map<string,Diagram>>()
  queries:SavedQuery[]=[]
  constructor(public profile:Profile){
  makeAutoObservable(this)
@@ -30,8 +32,16 @@ export class Connection {
  this.failed.delete(database)
  try{
  const [items,schemas]=await Promise.all([get('objects',{connection:this.id,database}),this.driver==='postgres'?this.listSchemas(database):[]])
- if(this.connected){this.schemas.set(database,schemas);this.objects.set(database,items)}
+ if(this.connected){this.schemas.set(database,schemas);this.objects.set(database,items);this.fields.delete(database)}
  }catch(e){this.failed.set(database,message(e));throw e}
+ }
+ async loadFields(database:string,schema:string){
+ if(!this.fields.has(database))this.fields.set(database,observable.map<string,Diagram>([],{deep:false}))
+ const known=this.fields.get(database)!
+ if(known.has(schema))return
+ known.set(schema,[])
+ // Without them the editor still completes table names.
+ try{known.set(schema,await get('diagram',{connection:this.id,database,schema}))}catch{}
  }
  async loadQueries(){this.queries=await api?.queries(this.id)??[]}
  // Objects only reveal schemas that hold a table, so empty ones are listed separately.
