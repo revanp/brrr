@@ -18,13 +18,14 @@ import {Explorer} from './connections/Explorer'
 import {FirstRun} from './connections/FirstRun'
 import {engines} from './engines'
 import {Icon,Tool} from './Icon'
-import {mac} from './api'
+import {api,mac} from './api'
+import {leave,saveQuery} from './workspace/Leave'
 
 function palette(){
  if(!app.welcome)app.modal=<Palette at={app.place} t={app.active}/>
 }
 function keys(e:KeyboardEvent){
- if(app.modal)return
+ if(app.modal||app.prompt)return
  const target=e.target
  if(e.key==='/'&&target instanceof HTMLElement&&!target.isContentEditable&&!target.matches('input,textarea,select')){
  e.preventDefault();document.getElementById('search')?.focus();return
@@ -33,6 +34,8 @@ function keys(e:KeyboardEvent){
  const t=app.active
  switch(e.key.toLowerCase()){
  case 'k':palette();break
+ case 's':if(t&&!t.designer&&(!t.browser||t.mongo))void saveQuery(t);break
+ case '.':if(!t?.running)return;void t.stop();break
  case ',':app.modal=<Preferences/>;break
  case 'h':if(!e.shiftKey)return;app.modal=<History/>;break
  case 'f':if(!e.shiftKey)return;t?.freeze();break
@@ -69,9 +72,10 @@ const App=observer(function App(){
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
  <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
  <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/><TableDesigner key={t.id} t={t}/></div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&(place||app.tabs.length?<main className="main design"><div className="editor-panel"><Tabs/>{place?<Objects key={[place.profile.id,place.database,place.schema].join('/')} at={place}/>:<NoTabs/>}</div></main>:<NoTabs/>)}</div>
- <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
- {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
+ <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':t.stopped?'Stopped':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}>☼　{prefs.theme} ﹀</button></span></footer>
+ {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}{app.prompt}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)
 void app.init()
+void api?.onClose(async()=>{if(await leave(app.tabs))await api?.window('destroy')})
 void updates.init()

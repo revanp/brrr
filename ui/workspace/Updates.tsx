@@ -5,6 +5,7 @@ import {formatBytes,shouldNotifyUpdate,updatePercent} from '../../shared/updates
 import {api,message} from '../api'
 import {Dialog} from '../Dialog'
 import {app} from './model'
+import {leave} from './Leave'
 
 const AUTO_CHECK_KEY='updates.autoCheck'
 const SKIPPED_KEY='updates.skipped'
@@ -83,7 +84,8 @@ class UpdateManager{
  }
 
  async install(){
-  if(!api||this.installing)return
+  // Restarting closes every tab.
+  if(!api||this.installing||!await leave(app.tabs))return
   this.installing=true
   this.error=''
   this.progress={downloaded:0,total:null,stage:'downloading'}

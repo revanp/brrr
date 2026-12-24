@@ -1,5 +1,6 @@
 import type {Edit,Entity} from '../../shared/api'
 import {api,get,message} from '../api'
+import {isLocal} from '../engines'
 import {schemaStatement,type Change} from '../schema'
 import {app,same,type Connection,type Tab} from '../workspace/model'
 
@@ -41,6 +42,7 @@ export function plan(target:Target,change:Operation,alias?:string):Plan{
  const command=item?{renameCollection:db+'.'+item.name,to:db+'.'+name,dropTarget:false}:{create:collection}
  return {change,command:JSON.stringify(command,null,2)}
  }
+ if(isLocal(p.driver))throw Error('Brrr can’t change tables here yet. Use a query instead.')
  const sql=schemaStatement(p.driver,db,{schema,original:item?.name,...change})
  return {change,sql,alias}
 }
@@ -68,6 +70,7 @@ export async function apply(target:Target,review:Plan){
  if(app.last?.profile===p&&app.last.database===db)app.last.database=name
  p.objects.delete(db)
  }
+ if(kind==='renameDatabase'){await api?.moveQueries(p.id,db,change.name!);await p.loadQueries()}
  p.databases=await get('databases',{connection:p.id})
  app.toast(kind==='renameDatabase'?db+' is now '+change.name+'.':change.name+(kind==='dropDatabase'?' was dropped.':' is ready. Open it in the explorer.'))
  return

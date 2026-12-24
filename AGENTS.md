@@ -3,7 +3,7 @@
 ## Architecture & Boundaries
 
 - Keep dependencies flowing one way: `ui/` calls `shared/` types and Tauri IPC (`src-tauri/src/`); `src-tauri/src/` delegates database work to `src-tauri/engine/`.
-- Do not put database drivers or profile persistence logic in `ui/` or `src-tauri/src/main.rs`. Put it in `src-tauri/engine/src/` (`connection.rs`, `ssh.rs`, `server.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
+- Do not put database drivers or profile persistence logic in `ui/` or `src-tauri/src/main.rs`. Put it in `src-tauri/engine/src/` (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `queries.rs`, `types.rs`).
 - Do not edit generated artifacts directly: `ui/bundle.*`, `ui/*.woff*`, `src-tauri/gen/`, and `src-tauri/target/`. Running `bun run ui` or `bun run start` regenerates the UI bundle and fonts.
 - Keep `shared/api.ts` and `shared/updates.ts` in sync with the IPC commands in `src-tauri/src/main.rs` and `src-tauri/src/updater.rs`.
 - Use `bun run bump` (`scripts/version.cjs`) to change versions so `package.json` and `src-tauri/tauri.conf.json` stay in sync; CI fails on version mismatches for `v*` tags.
@@ -38,12 +38,17 @@
 
 - The Husky pre-commit hook (`.husky/pre-commit`) runs `bun run lint`, `bun run typecheck`, `bun run test`, `cargo fmt --check`, and `bun run tauri:test` on every commit.
 - `bun run test` runs `tests/*.test.ts` with Bun. Test real implementation helpers (`ui/import.ts`, `ui/schema.ts`, `shared/updates.ts`) rather than duplicating logic or heavily mocking globals.
+- `src-tauri/engine/tests/databases.rs` and `tests/servers.test.ts` need real servers. The first is `#[ignore]`d and the second skips itself unless `BRRR_TEST_POSTGRES` and `BRRR_TEST_MYSQL` are set. CI runs both in the `databases` job, whose service definitions show the images, ports and passwords to use locally. Run them when you change queries, edits or generated SQL.
 - For UI or connection-flow changes, also verify manually with `bun run start`.
 
 ## Domain Invariants
 
 - **Secrets**: Never write database or SSH passwords to `connections.json` or logs. Secrets go through the OS keyring (`keyring` crate) with session-only fallback. `connections.json` holds only profile metadata and stays `0600`.
+- **Saved queries**: Write only text the user explicitly saves, as `0600` files. Never overwrite a taken name without confirmation, and never let a name lead outside its folder. History and unsaved text stay in memory.
 - **SQL cell edits & imports**: Require a primary key (and InnoDB on MySQL). Run updates/imports in a single transaction; roll back the batch if the primary key and original edited values fail to match exactly one row.
+- **Table filters**: Check column names against the catalog, take operators from the fixed list in `workspace.rs`, and always bind values.
+- **CSV connections**: Read-only. The files are copied into a temporary SQLite database that is opened read-only, and Brrr never writes to the originals.
+- **SQLite connections**: Only open files that already exist; never create one from a mistyped path.
 - **Destructive DDL**: Drop table/column/index/foreign key actions must never request automatic `CASCADE` and must keep exact-name confirmation.
-- **Execution limits**: Keep query/find limits (500 rows/documents per run), operation timeouts (30s), and CSV import limits (5 MiB, 5,000 rows, 256 columns) intact unless explicitly requested to change them.
+- **Execution limits**: Keep query/find limits (500 rows/documents per run, 1,000 per page in table tabs), operation timeouts (30s), and CSV import limits (5 MiB, 5,000 rows, 256 columns) intact unless explicitly requested to change them.
 - **Release signing**: CI builds unsigned installers when `TAURI_SIGNING_PRIVATE_KEY` is absent; do not commit signing keys or hardcode updater secrets.

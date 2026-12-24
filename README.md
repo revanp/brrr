@@ -1,6 +1,6 @@
 # Brrr
 
-Brrr is a desktop database client for **PostgreSQL, MySQL, and MongoDB** on macOS, Windows, and Linux. Browse tables and collections, run queries in separate tabs, inspect SQL column definitions, and export results to CSV.
+Brrr is a desktop database client for **PostgreSQL, MySQL, MongoDB, and SQLite** on macOS, Windows, and Linux. It also queries **CSV files** with SQL. Browse tables and collections, run queries in separate tabs, inspect SQL column definitions, and export results to CSV.
 
 ![Brrr showing the explorer, SQL editor, and customer results](docs/workspace.png)
 
@@ -35,14 +35,16 @@ bun run start
 
 `bun run dev` is an alias for `bun run start`. Both bundle the UI before launching `tauri dev`. Run `bun run check` to typecheck, run Bun tests, run Rust engine tests (`src-tauri/engine`), and produce a production UI bundle.
 
-On first launch, Brrr welcomes you, lets you pick a theme, then asks whether to connect PostgreSQL, MySQL or MongoDB. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
+On first launch, Brrr welcomes you, lets you pick a theme, then asks what to connect. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
 
 ## Workspace
 
 - Open **Brrr** in the title bar to choose a connection. Press **⌘ K** or **Ctrl K** to search tabs, database objects and actions.
 - Use **Preferences** to choose Light, Dark or System, adjust the editor and change grid density. Drag the divider above Results to resize the editor.
-- Select a table in Explorer and double-click a cell to stage an edit. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch.
-- Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it.
+- **Run** executes the selection or the whole editor. A run with several statements shows each result in its own tab, and single queries show column types under the names. Each result holds up to 500 rows. **Stop** (**⌘ .** or **Ctrl .**) ends a running query on the server, and closing its tab does too. PostgreSQL undoes everything in that run unless it committed in between; on MySQL and SQLite, statements that already finished keep their changes. A MongoDB command can't be stopped, so Brrr only stops waiting for it.
+- A table opens with 50 rows; choose 5 to 1,000 per page below the grid. Click a column header to sort the whole table ascending, then descending, then back to primary key order. **Filter** adds conditions that the server applies to the whole table when you press Enter or **Apply**.
+- Select a table in Explorer and double-click a cell to stage an edit. Use **Set NULL** and **Delete row** in the toolbar, or right-click a cell. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates and deletes require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch. A delete compares every value in the row that Brrr can show.
+- Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it. **Edit document** loads the latest version and saves only if nobody changed the document in the meantime.
 - Use **Compare** to save a checkpoint, rerun a query in the same tab, then compare loaded rows by a unique column. Open **Schema diagram** from the command palette to see tables and relationships in the selected schema.
 
 ## Manage connections and tables
@@ -86,10 +88,18 @@ Alternatively, choose **Paste a connection string**. Brrr picks the engine from 
 
 Click **Test connection**, then **Save & connect**. Click a database in the explorer to list its tables on the **Objects** tab, which always comes first. On PostgreSQL, open a schema. Select a table there to edit or drop it, or double-click to open it. Use **New query** in the title bar to write a query on the selected database. The highlighted database is the one new queries use. PostgreSQL lists non-template databases that allow connections and grant your role CONNECT, with the initial database first. Each tab keeps its own database selection.
 
+### SQLite and CSV files
+
+- **SQLite** — Choose a database file that already exists. You can browse, query and edit rows as in the other SQL engines, and look at structure and view definitions. Change tables with SQL in the editor; the table designer doesn't cover SQLite yet.
+- **CSV** — Choose one file, or a folder to get a table for every `.csv` and `.tsv` file in it. Brrr copies them into a temporary database when you connect, so SQL works on them, including `JOIN` between files. The connection is read-only and never changes your files. **Refresh** in the explorer loads files again after they change. Brrr detects the separator, the header row and numeric columns for each file, and you can set them under **How to read the files**. Codes such as `007` stay text, and empty fields become `NULL`. Files can be UTF-8 or Windows-1252. Loading has to finish within 25 seconds.
+
 ### Connection options
 
+These apply to PostgreSQL, MySQL and MongoDB.
+
+
 - **Connect through SSH** — Enter the SSH host, port, and user. Authenticate with a password or a private key file and optional passphrase. Supply a trusted `SHA256:…` host key fingerprint or use an existing entry in `~/.ssh/known_hosts`. The database address must be reachable from the SSH server.
-- **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined.
+- **Secure connection** — Turn on verified TLS to require encryption and server identity verification. The server name defaults to the database host, also through SSH. Set **Server name** when the certificate is issued for another name, for example when you connect by IP address. Provide a PEM CA file for a private trust root and a client certificate and key for mutual TLS. SSH and TLS can be combined. For MongoDB, both SSH with TLS and a server name connect to that one server only, not to the rest of its replica set.
 - **Limits** — Set the connection timeout (1–30 seconds) and pool limit (1–100 connections).
 
 Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Service on Linux, Keychain on macOS, and Credential Manager on Windows) when available. Otherwise the settings last for the session. Profile names, driver types and folder names are stored locally in `connections.json` (`0600`). Keep referenced keys and certificates at their original paths.
@@ -97,11 +107,13 @@ Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Ser
 ## Work with data
 
 - **SQL** — Press **Cmd + Enter** on macOS or **Ctrl + Enter** on Windows and Linux to run the selection or the entire editor. Each execution uses a separate SQL session. Transactions and temporary tables do not carry over between runs.
+- **Completion** — The SQL editor suggests keywords, tables, and the columns of tables your statement mentions. Type a table name or alias and a dot to see only its columns. Press **Tab** or **Enter** to accept. Names that need quotes get them. Use **Refresh** in the explorer after changing tables with a query.
 - **MongoDB** — Select a collection and enter a JSON filter such as `{"status":"active"}` in **Find filter** mode. Switch to **Database command** to run a command such as `{"ping":1}`. Select a document to inspect its JSON, fields or tree.
 - **Explorer** — Press **/** outside the editor to filter objects. Select a table or collection to preview its data, then use the arrows below the grid to change pages.
-- **Files** — Open or save SQL and JSON files from the editor toolbar. **Export CSV** saves the current grid, including only the visible page of a preview.
+- **Saved queries** — Press **Cmd + S** or **Ctrl + S** to keep a query under a name. It then appears under **Queries** in its database, where you can open, rename or delete it. Opening a query doesn't run it. Saving again updates the same file, and a name that's already taken is only replaced after you confirm. Closing a tab or the app with unsaved text offers **Save**, **Don't save** or **Cancel**. Queries are plain `.sql` files (`.json` for MongoDB) in the `queries` folder of the app data directory, readable only by your user on macOS and Linux. Only text you save is written to disk. Removing a connection deletes its saved queries.
+- **Files** — Open SQL and JSON files, or export a query to one, from the editor toolbar. **Export CSV** saves the current grid, including only the visible page of a preview.
 
-SQL queries and MongoDB finds return up to **500 rows or documents** per run. Database operations have a 30-second timeout.
+SQL queries and MongoDB finds return up to **500 rows or documents** per run, and table tabs show up to 1,000 per page. Database operations have a 30-second timeout.
 
 ## Build installers
 
@@ -117,7 +129,7 @@ To build all platforms, run [CI](.github/workflows/ci.yml) manually in GitHub Ac
 
 ## Code layout
 
-- [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `workspace.rs`, `profiles.rs`, `types.rs`).
+- [src-tauri/engine/](src-tauri/engine/) is the pure-Rust database engine (`connection.rs`, `ssh.rs`, `server.rs`, `sqlite.rs`, `csv.rs`, `workspace.rs`, `profiles.rs`, `queries.rs`, `types.rs`).
 - [src-tauri/src/main.rs](src-tauri/src/main.rs) is the Tauri v2 desktop shell exposing IPC commands for queries, profiles, native dialogs, CSV export, and window actions.
 - [ui/](ui/) contains the React workspace, unified 4-level Explorer tree, and CodeMirror editor. Edit `main.tsx`, `app.css`, and `index.html`. Running `bun run start` regenerates the bundles.
 

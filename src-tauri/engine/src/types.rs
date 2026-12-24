@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 pub const ROW_LIMIT: usize = 500;
+pub const PAGE_LIMIT: usize = 1000;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Settings {
@@ -50,6 +51,16 @@ pub struct Settings {
     pub cert_key: String,
     #[serde(default, alias = "serverName", alias = "server_name")]
     pub server_name: String,
+    /// The path of a SQLite database, or of a CSV file or a folder with several.
+    #[serde(default)]
+    pub file: String,
+    /// How to read CSV files. Whatever is empty is detected.
+    #[serde(default)]
+    pub delimiter: String,
+    #[serde(default)]
+    pub header: String,
+    #[serde(default)]
+    pub types: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -58,6 +69,24 @@ pub struct RowEdit {
     pub before: Option<BTreeMap<String, Value>>,
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
+    /// Deletes the row that `before` describes.
+    #[serde(default)]
+    pub remove: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Order {
+    pub column: String,
+    #[serde(default)]
+    pub descending: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Condition {
+    pub column: String,
+    pub operator: String,
+    #[serde(default)]
+    pub values: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -78,12 +107,23 @@ pub struct Request {
     pub object: String,
     #[serde(default)]
     pub query: String,
+    /// Names a request so that a later "cancel" can stop it.
+    #[serde(default)]
+    pub run: String,
     #[serde(default)]
     pub sort: String,
     #[serde(default)]
     pub limit: usize,
     #[serde(default)]
     pub offset: i64,
+    /// How "preview" sorts and filters a table.
+    #[serde(default)]
+    pub order: Option<Order>,
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    /// Whether one matching condition is enough.
+    #[serde(default)]
+    pub any: bool,
     #[serde(default)]
     pub edits: Vec<RowEdit>,
     #[serde(default)]
@@ -100,6 +140,8 @@ pub struct Entity {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryResult {
     pub columns: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub types: Option<Vec<String>>,
     pub rows: Vec<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affected: Option<u64>,
@@ -110,6 +152,7 @@ impl QueryResult {
     pub fn empty(columns: Vec<String>) -> Self {
         Self {
             columns,
+            types: None,
             rows: Vec::new(),
             affected: None,
             more: false,
@@ -181,6 +224,12 @@ pub struct ProfileSaveInput {
     pub uri: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Map<String, Value>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedQuery {
+    pub database: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -448,6 +448,9 @@ kbd,
 .result-tabs {
   gap: 15px;
   align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .result-tab {
   display: flex;
@@ -458,6 +461,7 @@ kbd,
   border: 0;
   border-bottom: 2px solid transparent;
   padding: 0 2px;
+  flex: none;
 }
 .result-tab.active {
   color: var(--accent);
@@ -504,6 +508,55 @@ kbd,
   color: var(--text);
   font-weight: 500;
   z-index: 1;
+}
+.data-grid .sort {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.data-grid .sort svg {
+  width: 12px;
+  height: 12px;
+  color: var(--accent);
+}
+.data-grid .removed td {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+#table-filter {
+  display: grid;
+  gap: 6px;
+  max-height: 40%;
+  overflow: auto;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
+}
+#table-filter .condition {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#table-filter .condition > span {
+  width: 58px;
+  color: var(--muted);
+}
+#table-filter .condition input {
+  flex: 0 1 220px;
+  min-width: 0;
+}
+#page-size {
+  height: 25px;
+  padding: 0 6px;
+  font: inherit;
 }
 .data-grid th:last-child,
 .data-grid td:last-child {
@@ -1462,6 +1515,7 @@ dialog .form-body{display:grid;gap:16px;flex:0 1 auto;min-height:0;padding:18px 
 .dialog-form input[type='number']::-webkit-inner-spin-button,.dialog-form input[type='number']::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .dialog-form input:not([type='checkbox']):not([type='radio']):focus,.dialog-form select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 18%,transparent)}
 .dialog-form small{font-size:11.5px;font-weight:400;color:var(--faint);line-height:1.4}
+.dialog-form small.danger{color:var(--danger)}
 .dialog-form .toggle{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--side);color:var(--text);font-weight:400}
 .dialog-form #form-feedback{margin:4px 20px 14px;padding:10px 13px;border-radius:8px;background:var(--side);font:13px/1.45 var(--font);color:var(--text)}
 .dialog-form #form-feedback strong{font-weight:500}
@@ -1515,6 +1569,22 @@ dialog .dialog-actions .button{height:34px;padding:0 14px;font-size:12.5px;font-
 .driver-icon.mongo,
 .current .driver-icon.mongo svg {
   color: #13aa52;
+}
+.driver-icon.sqlite,
+.current .driver-icon.sqlite svg {
+  color: #0f80cc;
+}
+.driver-icon.csv,
+.current .driver-icon.csv svg {
+  color: #1d7f47;
+}
+.dark .driver-icon.sqlite,
+.dark .current .driver-icon.sqlite svg {
+  color: #7cc7f5;
+}
+.dark .driver-icon.csv,
+.dark .current .driver-icon.csv svg {
+  color: #6fd39a;
 }
 .dark .driver-icon.postgres,
 .dark .current .driver-icon.postgres svg {

@@ -9,6 +9,7 @@ import {connect,editConnection} from '../connections/ConnectionForm'
 import {Preferences,Shortcuts} from './Preferences'
 import {Compare} from '../results/Review'
 import {Diagram} from './Diagram'
+import {saveQuery} from './Leave'
 
 export const History=observer(function History(){
  const [search,set]=useState(''),[error,fail]=useState('')
@@ -37,10 +38,11 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  const entries:Action[]=[
  ...app.tabs.map((x):Action=>[x.label,()=>app.select(x),'file']),
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
+ ...(p?.queries??[]).filter(q=>q.database===db).map((q):Action=>[q.name,()=>app.openQuery(p!,q),'code']),
  ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.title,()=>connect(x),'plug'])),
  ['New connection',()=>editConnection(),'plus'],
  ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
- ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
+ ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t&&!t.designer&&(!t.browser||t.mongo)?[['Save query',()=>saveQuery(t),'save']] as Action[]:[]),...(t?.running?[['Stop query',()=>t.stop(),'stop']] as Action[]:[]),...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
  ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
  useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])

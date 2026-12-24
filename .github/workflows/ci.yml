@@ -57,8 +57,47 @@ jobs:
         continue-on-error: true
         run: bun audit
 
+  databases:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: brrr
+        ports: ['55432:5432']
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8
+        env:
+          MYSQL_ROOT_PASSWORD: brrr
+          MYSQL_DATABASE: brrr
+        ports: ['53306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pbrrr" --health-interval 5s --health-retries 30
+      mongo:
+        image: mongo:7
+        ports: ['57017:27017']
+        options: --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval 5s --health-retries 20
+    env:
+      BRRR_TEST_POSTGRES: postgresql://postgres:brrr@127.0.0.1:55432/postgres
+      BRRR_TEST_MYSQL: mysql://root:brrr@127.0.0.1:53306/brrr
+      BRRR_TEST_MONGO: mongodb://127.0.0.1:57017
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Test the engine against real servers
+        run: cargo test --manifest-path src-tauri/engine/Cargo.toml --test databases -- --ignored
+      - name: Test the table designer against real servers
+        run: bun test tests/servers.test.ts
+
   package:
-    needs: check
+    needs: [check, databases]
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     strategy:
       fail-fast: false
