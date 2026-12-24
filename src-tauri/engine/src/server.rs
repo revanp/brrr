@@ -837,9 +837,14 @@ async fn mysql_run(
         }
         results.push(out);
         if stopped {
-            break;
+            return Ok(results);
         }
     }
+    // `columns` hides an error in a later statement, and `next` reports it.
+    result.next().await.map_err(|e| {
+        let failed = results.len() + 1;
+        format!("Statement {failed} failed: {e}. The statements before it already ran.")
+    })?;
     Ok(results)
 }
 

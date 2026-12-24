@@ -18,7 +18,7 @@ function apply(){
 systemDark.addEventListener('change',apply)
 autorun(apply)
 export function Shortcuts(){
- return <Dialog id="shortcuts-dialog" title="Keyboard shortcuts"><div className="form-body help"><dl>{Object.entries({'Query history':'Shift + H','Command palette':'K','Run query or selection':'Enter','Preferences':',','Freeze results':'Shift + F','Compare results':'Shift + D','Focus object filter':'/','Close dialog':'Esc'}).map(([label,key])=><div key={label}><dt>{label}</dt><dd>{['/','Esc'].includes(key)?'':mac?'⌘ + ':'Ctrl + '}{key}</dd></div>)}</dl></div></Dialog>
+ return <Dialog id="shortcuts-dialog" title="Keyboard shortcuts"><div className="form-body help"><dl>{Object.entries({'Query history':'Shift + H','Command palette':'K','Run query or selection':'Enter','Stop query':'.','Preferences':',','Freeze results':'Shift + F','Compare results':'Shift + D','Focus object filter':'/','Close dialog':'Esc'}).map(([label,key])=><div key={label}><dt>{label}</dt><dd>{['/','Esc'].includes(key)?'':mac?'⌘ + ':'Ctrl + '}{key}</dd></div>)}</dl></div></Dialog>
 }
 export const Preferences=observer(function Preferences(){
  const [section,setSection]=useState<'appearance'|'updates'>('appearance')
