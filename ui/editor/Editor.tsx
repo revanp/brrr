@@ -115,7 +115,11 @@ export const Tabs=observer(function Tabs(){
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
  <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved?' •':''}</span></button>
- <Tool name="x" title={'Close '+t.label} onClick={async()=>{if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return;app.remove([t])}}/>
+ <Tool name="x" title={'Close '+t.label} onClick={async()=>{
+ if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
+ if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return
+ void t.stop();app.remove([t])
+ }}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })
 export const Editor=observer(function Editor({t}:{t:Tab}){
@@ -146,7 +150,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
  <Tool id="save-file" title="Save query file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
  <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,'EXPLAIN '+text(),'Explain')}>Explain</button>
- {t.running?<button className="button" id="stop" disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
+ {t.running?<button className="button" id="stop" title={'Stop ('+(mac?'⌘':'Ctrl')+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
  if(!e.currentTarget.hasPointerCapture(e.pointerId))return

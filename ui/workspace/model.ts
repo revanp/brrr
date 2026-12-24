@@ -56,6 +56,8 @@ export class Tab{
  result?:Result
  // Every result of the last run that has columns. `result` is the one on screen.
  results:Result[]=[]
+ // Rows changed by that run, over all its statements.
+ affected=0
  structure?:Result
  indexes?:Result
  foreignKeys?:Result
@@ -95,12 +97,13 @@ export class Tab{
  if(mode==='structure')this.structure=all[0]
  else{
  this.results=all.filter(r=>r.columns.length)
- this.result=this.results[0]??{columns:[],rows:[],affected:all.reduce((sum,r)=>sum+(r.affected??0),0)}
+ this.affected=all.reduce((sum,r)=>sum+(r.affected??0),0)
+ this.result=this.results[0]??{columns:[],rows:[],affected:this.affected}
  }
  }catch(e){
  this.error=message(e)
  if(mode==='structure')this.structure=undefined
- else{this.result=undefined;this.results=[];this.stopped=this.stopping}
+ else{this.result=undefined;this.results=[];this.stopped=this.error.startsWith('Query stopped')}
  }finally{this.running='';this.elapsed=Math.round(performance.now()-start);this.loading=false}
  }
  async stop(){

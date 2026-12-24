@@ -224,15 +224,20 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 | --- | --- | --- | --- |
 | P1 | Isian **Server name** tidak dipakai engine. | Verifikasi TLS memakai host koneksi. Lewat SSH, host itu `127.0.0.1`, sehingga TLS + SSH gagal kecuali sertifikat mencakup alamat tersebut. | Kode |
 | P1 | **Max connections** divalidasi tetapi tidak diterapkan ke pool MySQL. | Pengaturan pengguna diabaikan. | Kode |
-| P1 | Query SQL memuat seluruh hasil sebelum memotong ke 500 baris. | `SELECT` besar dapat menghabiskan memori atau waktu. | Kode |
 | P1 | **Edit document** MongoDB mengganti seluruh dokumen dan hanya mencocokkan `_id`. Angkanya juga melewati JSON biasa. | Perubahan orang lain bisa tertimpa tanpa peringatan. Tipe angka bisa berubah, dan bilangan di atas 2^53 bisa kehilangan presisi. | Kode |
-| P2 | Beberapa `SELECT` dalam satu eksekusi PostgreSQL digabung di bawah kolom hasil pertama. | Tabel hasil menyesatkan. | Diuji |
-| P2 | Tidak ada tombol batal, hapus baris SQL, atau cara mengisi `NULL` pada sel yang sudah berisi. | Pengguna harus menulis SQL manual atau menunggu timeout. Setelah timeout, server masih bisa menyelesaikan operasinya; pesan kesalahan sudah memperingatkan hal ini. | Kode |
+| P2 | Tidak ada tombol hapus baris SQL atau cara mengisi `NULL` pada sel yang sudah berisi. | Pengguna harus menulis SQL manual. | Kode |
 | P2 | Pratinjau tabel per halaman tidak memakai `ORDER BY`. | Baris bisa terulang atau terlewat saat berpindah halaman. | Kode |
-| P2 | Header grid tidak menampilkan tipe kolom. | Pengguna harus membuka Structure untuk melihat tipe. | Kode |
 | P2 | Menutup tab query atau aplikasi tidak memperingatkan soal teks yang belum disimpan. | Query yang sedang ditulis bisa hilang. | Kode |
 | P2 | Isian **Client private key** tidak dipakai untuk MongoDB. | Mutual TLS hanya berjalan bila berkas sertifikat klien juga memuat kuncinya. | Kode |
 | P2 | Aplikasi macOS belum dinotarisasi. | macOS dapat memblokir aplikasi saat pertama kali dibuka. | Kode |
+
+**Celah v0.3.1 yang sudah ditutup di branch v0.4** (belum dirilis)
+
+- Hasil query SQL dibatasi 500 baris tanpa memuat sisanya ke memori. Satu `SELECT` polos dihentikan di server; query lain berjalan sampai selesai agar perubahan datanya tidak batal.
+- Beberapa `SELECT` dalam satu eksekusi tampil sebagai hasil terpisah.
+- Tipe kolom tampil di header. Di PostgreSQL, hanya untuk eksekusi berisi satu pernyataan.
+- Query bisa dihentikan di server, dan query yang melewati 30 detik ikut dihentikan. Database command MongoDB belum bisa dihentikan.
+- Tes integrasi untuk ketiga engine dan perancang tabel tersedia di CI.
 
 **Celah v0.2.0 yang sudah ditutup** (semuanya dirilis di v0.3.0)
 

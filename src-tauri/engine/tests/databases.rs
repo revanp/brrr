@@ -163,6 +163,21 @@ async fn cancels_on_the_server(driver: &str, sleep: &str, still_running: &str) {
     assert_eq!(found, Ok(json!(false)));
 }
 
+/// A failure must not hide behind the results of earlier statements.
+async fn reports_errors_in_later_statements(driver: &str) {
+    let db = Db::open(driver).await;
+    for query in [
+        "SELECT nope",
+        "SELECT 1; SELECT nope; SELECT 2",
+        "SELECT 1; SELECT nope",
+    ] {
+        let error = db.run(query).await.unwrap_err();
+        assert!(error.contains("nope"), "{error}");
+    }
+    let results = db.run("SELECT 3").await.unwrap();
+    assert_eq!(results[0]["rows"], json!([["3"]]));
+}
+
 /// An edit that fails partway must leave nothing behind.
 async fn edits_are_all_or_nothing(driver: &str) {
     let db = Db::open(driver).await;
@@ -208,6 +223,7 @@ on_sql_servers!(
     stops_reading_at_the_limit,
     finishes_statements_after_a_long_read,
     separates_results,
+    reports_errors_in_later_statements,
     edits_are_all_or_nothing
 );
 
