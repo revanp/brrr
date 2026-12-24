@@ -1,5 +1,5 @@
 use crate::connection::{connect_pg, open, pg_message, Connection};
-use crate::stop::{is_plain_read, Stop, StopSlot};
+use crate::stop::{is_plain_read, Control, Stop, MYSQL_SERVER};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, identifier, namespace, plan_edit};
 use bytes::BytesMut;
@@ -44,8 +44,8 @@ impl Server {
         }
         let connecting = matches!(req.action.as_str(), "test" | "connect");
         if req.run.is_empty() {
-            let slot = StopSlot::default();
-            return match tokio::time::timeout(TIME_LIMIT, self.dispatch(req, &slot)).await {
+            let control = Control::default();
+            return match tokio::time::timeout(TIME_LIMIT, self.dispatch(req, &control)).await {
                 Ok(inner) => inner,
                 Err(_) if connecting => Err("database request timed out".to_string()),
                 // Nothing cancels the statement, so the server can still complete it.
@@ -66,26 +66,32 @@ impl Server {
 
     /// Runs a request until it finishes, is cancelled or takes too long. The last two also stop it on the server.
     async fn run_until(&self, req: Request, cancelled: &Notify) -> Result<Value, String> {
-        let slot = StopSlot::default();
+        let control = Control::default();
         let command = req.action == "command";
-        let mut work = std::pin::pin!(self.dispatch(req, &slot));
+        let mut work = std::pin::pin!(self.dispatch(req, &control));
         let timed_out = tokio::select! {
             result = &mut work => return result,
             _ = cancelled.notified() => false,
             _ = tokio::time::sleep(TIME_LIMIT) => true,
         };
-        let stop = slot.lock().unwrap().clone();
+        control.request();
+        let stop = control.stop();
         let mysql = matches!(stop, Some(Stop::Mysql { .. }));
         if let Some(stop) = stop {
-            // The outcome decides what to report: the statement may have finished just before this.
-            let ended = match stop.send().await {
-                Ok(()) => tokio::time::timeout(Duration::from_secs(3), &mut work).await,
-                Err(_) => return Err(UNFINISHED_STOP.to_string()),
-            };
+            // One try can arrive between two statements, or reach another server behind the same address.
+            let mut ended = None;
+            for _ in 0..3 {
+                let _ = stop.send().await;
+                if let Ok(result) = tokio::time::timeout(Duration::from_secs(1), &mut work).await {
+                    ended = Some(result);
+                    break;
+                }
+            }
             match ended {
-                Ok(Ok(value)) => return Ok(value),
-                Ok(Err(_)) => {}
-                Err(_) => return Err(UNFINISHED_STOP.to_string()),
+                None => return Err(UNFINISHED_STOP.to_string()),
+                Some(Err(_)) if control.interrupted() => {}
+                // It finished or failed by itself just before the stop.
+                Some(result) => return result,
             }
         } else if command {
             // MongoDB commands have no handle to stop them by.
@@ -103,7 +109,7 @@ impl Server {
         })
     }
 
-    async fn dispatch(&self, req: Request, slot: &StopSlot) -> Result<Value, String> {
+    async fn dispatch(&self, req: Request, control: &Control) -> Result<Value, String> {
         match req.action.as_str() {
             "test" | "connect" => {
                 let timeout_secs = if (1..=30).contains(&req.settings.timeout) {
@@ -165,20 +171,23 @@ impl Server {
                     cfg.dbname(&req.database);
                 }
                 let client = connect_pg(&cfg, tls.as_ref()).await?;
-                let stop = Stop::Postgres {
+                control.arm(Stop::Postgres {
                     token: client.cancel_token(),
                     tls: tls.clone(),
-                };
-                *slot.lock().unwrap() = Some(stop.clone());
-                handle_postgres(&client, &req, &stop).await
+                });
+                handle_postgres(&client, &req, control).await
             }
-            Connection::Mysql { pool, .. } => handle_mysql(pool, &req, slot).await,
+            Connection::Mysql { pool, .. } => handle_mysql(pool, &req, control).await,
             Connection::Mongo { client, .. } => handle_mongo(client, &req).await,
         }
     }
 }
 
-async fn handle_postgres(client: &PgClient, req: &Request, stop: &Stop) -> Result<Value, String> {
+async fn handle_postgres(
+    client: &PgClient,
+    req: &Request,
+    control: &Control,
+) -> Result<Value, String> {
     match req.action.as_str() {
         "databases" => {
             let sql = r#"SELECT datname FROM pg_catalog.pg_database
@@ -220,7 +229,10 @@ async fn handle_postgres(client: &PgClient, req: &Request, stop: &Stop) -> Resul
                 req.offset
             );
             let types = pg_types(client, &sql).await;
-            Ok(json!(primary(pg_run(client, &sql, types, stop).await?)))
+            // The LIMIT already ends it, so there is nothing to cut short.
+            Ok(json!(primary(
+                pg_run(client, &sql, types, false, control).await?
+            )))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -379,11 +391,20 @@ async fn handle_postgres(client: &PgClient, req: &Request, stop: &Stop) -> Resul
             result
         }
         "query" => Ok(json!(primary(
-            pg_run(client, &req.query, None, stop).await?
+            pg_run(client, &req.query, None, is_plain_read(&req.query), control).await?
         ))),
         "run" => {
             let types = pg_types(client, &req.query).await;
-            Ok(json!(pg_run(client, &req.query, types, stop).await?))
+            Ok(json!(
+                pg_run(
+                    client,
+                    &req.query,
+                    types,
+                    is_plain_read(&req.query),
+                    control
+                )
+                .await?
+            ))
         }
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
@@ -422,12 +443,15 @@ async fn pg_run(
     client: &PgClient,
     query: &str,
     types: Option<Vec<String>>,
-    stop: &Stop,
+    cut: bool,
+    control: &Control,
 ) -> Result<Vec<QueryResult>, String> {
+    // Finding the types may have been what was stopped.
+    control.check()?;
     let stream = client
         .simple_query_raw(query)
         .await
-        .map_err(|e| pg_message(&e))?;
+        .map_err(|e| control.pg_error(&e))?;
     let mut stream = std::pin::pin!(stream);
     let mut results = Vec::new();
     let mut current: Option<QueryResult> = None;
@@ -437,7 +461,7 @@ async fn pg_run(
             Ok(Some(message)) => message,
             Ok(None) => break,
             Err(_) if stopped => break,
-            Err(e) => return Err(pg_message(&e)),
+            Err(e) => return Err(control.pg_error(&e)),
         };
         match message {
             SimpleQueryMessage::RowDescription(columns) => {
@@ -453,7 +477,7 @@ async fn pg_run(
                 }
                 if !out.more {
                     out.more = true;
-                    stopped = is_plain_read(query) && stop.send().await.is_ok();
+                    stopped = cut && control.cut().await;
                 }
             }
             SimpleQueryMessage::CommandComplete(affected) => {
@@ -570,13 +594,8 @@ fn json_to_pg_param(v: &Value) -> PgText {
     })
 }
 
-async fn handle_mysql(pool: &MysqlPool, req: &Request, slot: &StopSlot) -> Result<Value, String> {
+async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Result<Value, String> {
     let mut conn = pool.get_conn().await.map_err(|e| e.to_string())?;
-    let stop = Stop::Mysql {
-        opts: conn.opts().clone(),
-        id: conn.id(),
-    };
-    *slot.lock().unwrap() = Some(stop.clone());
     match req.action.as_str() {
         "databases" => {
             let names: Vec<String> = conn
@@ -607,11 +626,7 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, slot: &StopSlot) -> Resul
             if req.offset < 0 {
                 return Err("invalid offset".to_string());
             }
-            if !req.database.is_empty() {
-                conn.query_drop(format!("USE {}", identifier("mysql", &req.database)))
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
+            mysql_begin(&mut conn, &req.database, control).await?;
             let qualified = format!(
                 "{}.{}",
                 identifier("mysql", &req.database),
@@ -622,7 +637,9 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, slot: &StopSlot) -> Resul
                 ROW_LIMIT + 1,
                 req.offset
             );
-            Ok(json!(primary(mysql_run(&mut conn, &sql, &stop).await?)))
+            Ok(json!(primary(
+                mysql_run(&mut conn, &sql, false, control).await?
+            )))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -746,12 +763,9 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, slot: &StopSlot) -> Resul
             }
         }
         "query" | "run" => {
-            if !req.database.is_empty() {
-                conn.query_drop(format!("USE {}", identifier("mysql", &req.database)))
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
-            let results = mysql_run(&mut conn, &req.query, &stop).await?;
+            mysql_begin(&mut conn, &req.database, control).await?;
+            let results =
+                mysql_run(&mut conn, &req.query, is_plain_read(&req.query), control).await?;
             Ok(if req.action == "run" {
                 json!(results)
             } else {
@@ -803,13 +817,46 @@ fn mysql_value_to_json(value: MysqlValue) -> Value {
     }
 }
 
+/// Selects the database and makes what runs next stoppable, in one round trip.
+async fn mysql_begin(
+    conn: &mut mysql_async::Conn,
+    database: &str,
+    control: &Control,
+) -> Result<(), String> {
+    let select = if database.is_empty() {
+        String::new()
+    } else {
+        format!("USE {}; ", identifier("mysql", database))
+    };
+    let query = format!("{select}{MYSQL_SERVER}");
+    let found = primary(mysql_run(conn, &query, false, control).await?);
+    let server = found.rows.first().and_then(|row| row.first()?.as_str());
+    control.arm(Stop::Mysql {
+        opts: conn.opts().clone(),
+        id: conn.id(),
+        server: server.unwrap_or_default().to_string(),
+    });
+    Ok(())
+}
+
 /// Returns one result per statement, each holding up to `ROW_LIMIT` rows.
 async fn mysql_run(
     conn: &mut mysql_async::Conn,
     query: &str,
-    stop: &Stop,
+    cut: bool,
+    control: &Control,
 ) -> Result<Vec<QueryResult>, String> {
-    let mut result = conn.query_iter(query).await.map_err(|e| e.to_string())?;
+    control.check()?;
+    // Each statement is saved on its own, so say so when a later one fails.
+    let explain = |e: mysql_async::Error, done: usize| {
+        let message = control.mysql_error(&e);
+        if done == 0 {
+            return message;
+        }
+        let failed = done + 1;
+        format!("Statement {failed} failed: {message}. The statements before it already ran.")
+    };
+    let mut result = conn.query_iter(query).await.map_err(|e| explain(e, 0))?;
     let mut results = Vec::new();
     let mut stopped = false;
     while let Some(columns) = result.columns() {
@@ -825,14 +872,14 @@ async fn mysql_run(
                 Ok(Some(row)) => row,
                 Ok(None) => break,
                 Err(_) if stopped => break,
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(explain(e, results.len())),
             };
             if out.rows.len() < ROW_LIMIT {
                 out.rows
                     .push(row.unwrap().into_iter().map(mysql_value_to_json).collect());
             } else if !out.more {
                 out.more = true;
-                stopped = is_plain_read(query) && stop.send().await.is_ok();
+                stopped = cut && control.cut().await;
             }
         }
         results.push(out);
@@ -841,10 +888,7 @@ async fn mysql_run(
         }
     }
     // `columns` hides an error in a later statement, and `next` reports it.
-    result.next().await.map_err(|e| {
-        let failed = results.len() + 1;
-        format!("Statement {failed} failed: {e}. The statements before it already ran.")
-    })?;
+    result.next().await.map_err(|e| explain(e, results.len()))?;
     Ok(results)
 }
 

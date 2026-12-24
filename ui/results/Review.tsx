@@ -33,13 +33,13 @@ export function Review({t}:{t:Tab}){
  <div className="dialog-actions"><button disabled={busy} className="button aside" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></div></Dialog>
 }
 export const Compare=observer(function Compare({t}:{t:Tab}){
- const a=t.checkpoint,b=t.result
+ const a=t.checkpoint,b=t.latest,name=t.frozenAt||t.results.length>1?'Result '+(t.frozenAt+1):''
  const keys=b?.columns?.filter(c=>a?.columns.includes(c))??[]
  const [choice,choose]=useState('')
  const key=choice||(keys.includes('id')?'id':keys[0])
  const diff=a&&b?.columns?.length?compare(a,b,key):undefined
  return <Dialog title="Freeze & Compare" kind="full"><div className="dialog-form"><div className="dialog-bar">
- {a?<><span>Baseline · {t.frozen} → Latest</span><label htmlFor="match">Match by</label><select id="match" value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, run your query again, then come back here to see what changed.'}</div>
- {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{diff.rows.length} changes</div></>:'Select a common column with unique values.'}</div>}
- <div className="dialog-actions"><button className="button aside" onClick={app.close}>Close</button><button className="button primary" disabled={!b?.columns?.length} onClick={()=>{t.freeze();app.close()}}>Save checkpoint</button></div></div></Dialog>
+ {a?<><span>{name&&name+' · '}Baseline · {t.frozen} → Latest</span><label htmlFor="match">Match by</label><select id="match" value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, run your query again, then come back here to see what changed.'}</div>
+ {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{diff.rows.length} changes</div></>:!b?'The last run has no '+(name||'result')+' to compare with.':'Select a common column with unique values.'}</div>}
+ <div className="dialog-actions"><button className="button aside" onClick={app.close}>Close</button><button className="button primary" disabled={!t.result?.columns?.length} onClick={()=>{t.freeze();app.close()}}>Save checkpoint</button></div></div></Dialog>
 })

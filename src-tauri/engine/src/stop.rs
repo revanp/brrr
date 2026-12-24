@@ -2,9 +2,15 @@ use crate::connection::{connect_pg_tls, pg_message};
 use mysql_async::prelude::Queryable;
 use mysql_async::{Conn as MysqlConn, Opts};
 use rustls::ClientConfig;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{CancelToken, NoTls};
+
+/// Tells MySQL servers behind one address apart. MariaDB has no `@@server_uuid`.
+pub const MYSQL_SERVER: &str = "SELECT CONCAT_WS(':', @@server_id, @@hostname, @@port)";
+const MYSQL_INTERRUPTED: u16 = 1317;
 
 /// How to stop a running statement. The connection that runs it is busy, so both engines need a second one.
 #[derive(Clone)]
@@ -16,11 +22,69 @@ pub enum Stop {
     Mysql {
         opts: Opts,
         id: u32,
+        /// What `MYSQL_SERVER` returned there, because ids only mean something on their own server.
+        server: String,
     },
 }
 
-/// Filled in once a statement is about to run, so there is something to stop.
-pub type StopSlot = Mutex<Option<Stop>>;
+/// What a request and the code that may stop it know about each other.
+#[derive(Default)]
+pub struct Control {
+    stop: Mutex<Option<Stop>>,
+    requested: AtomicBool,
+    interrupted: AtomicBool,
+}
+
+impl Control {
+    /// Called just before the first statement, so there is something to stop.
+    pub fn arm(&self, stop: Stop) {
+        *self.stop.lock().unwrap() = Some(stop);
+    }
+
+    pub fn stop(&self) -> Option<Stop> {
+        self.stop.lock().unwrap().clone()
+    }
+
+    pub fn request(&self) {
+        self.requested.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the statement ended because it was stopped, not because of a mistake in it.
+    pub fn interrupted(&self) -> bool {
+        self.interrupted.load(Ordering::SeqCst)
+    }
+
+    /// Stops between two statements, where the server has nothing to cancel.
+    pub fn check(&self) -> Result<(), String> {
+        if self.requested.load(Ordering::SeqCst) {
+            self.interrupted.store(true, Ordering::SeqCst);
+            return Err("Query stopped.".to_string());
+        }
+        Ok(())
+    }
+
+    /// Cuts a read short once it has enough rows. Without this it is simply read to the end.
+    pub async fn cut(&self) -> bool {
+        match self.stop() {
+            Some(stop) => stop.send().await.is_ok(),
+            None => false,
+        }
+    }
+
+    pub fn pg_error(&self, error: &tokio_postgres::Error) -> String {
+        if error.code() == Some(&SqlState::QUERY_CANCELED) {
+            self.interrupted.store(true, Ordering::SeqCst);
+        }
+        pg_message(error)
+    }
+
+    pub fn mysql_error(&self, error: &mysql_async::Error) -> String {
+        if matches!(error, mysql_async::Error::Server(e) if e.code == MYSQL_INTERRUPTED) {
+            self.interrupted.store(true, Ordering::SeqCst);
+        }
+        error.to_string()
+    }
+}
 
 impl Stop {
     pub async fn send(&self) -> Result<(), String> {
@@ -36,11 +100,18 @@ impl Stop {
                 None => token.cancel_query(NoTls).await,
             }
             .map_err(|e| pg_message(&e)),
-            Self::Mysql { opts, id } => {
+            Self::Mysql { opts, id, server } => {
                 // Outside the pool, which may have no connection to spare.
                 let mut conn = MysqlConn::new(opts.clone())
                     .await
                     .map_err(|e| e.to_string())?;
+                let reached: Option<String> = conn
+                    .query_first(MYSQL_SERVER)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if reached.as_ref() != Some(server) {
+                    return Err("reached a different server".to_string());
+                }
                 conn.query_drop(format!("KILL QUERY {id}"))
                     .await
                     .map_err(|e| e.to_string())?;

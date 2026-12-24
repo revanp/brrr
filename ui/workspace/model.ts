@@ -64,6 +64,8 @@ export class Tab{
  draft?:Result
  checkpoint?:Result
  frozen=''
+ // Which result of the run the checkpoint came from, so it’s compared with the same one later.
+ frozenAt=0
  loading=false
  running=''
  stopping=false
@@ -85,6 +87,7 @@ export class Tab{
  get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
+ get latest(){return this.checkpoint?this.results[this.frozenAt]:this.result}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
  get editable(){return this.browser&&!this.mongo&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
  async execute(operation:(run:string)=>Promise<Result|Result[]>,mode:'structure'|'results'='results'){
@@ -133,7 +136,7 @@ export class Tab{
  }
  freeze(){
  if(!this.result?.columns?.length)return app.toast('Run a query first.')
- this.checkpoint=structuredClone(this.result);this.frozen=new Date().toLocaleTimeString()
+ this.checkpoint=structuredClone(this.result);this.frozenAt=Math.max(this.results.indexOf(this.result),0);this.frozen=new Date().toLocaleTimeString()
  app.toast('Checkpoint saved')
  }
 }

@@ -4,6 +4,7 @@
 //! Every test makes its own tables, so they can run in parallel. The addresses can be changed with
 //! `BRRR_TEST_POSTGRES`, `BRRR_TEST_MYSQL` and `BRRR_TEST_MONGO`.
 
+use brrr_engine::stop::Stop;
 use brrr_engine::{Request, Server};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -231,6 +232,73 @@ on_sql_servers!(
 #[ignore = "needs a database"]
 async fn postgres_cancels_on_the_server() {
     cancels_on_the_server("postgres", "SELECT pg_sleep(20)", "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(20)'").await;
+}
+
+/// Reading the column types waits for the lock as well, and stopping only that must not let the write through.
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn postgres_stops_a_write_that_waits_for_a_lock() {
+    let db = Db::open("postgres").await;
+    db.run("DROP TABLE IF EXISTS locked; CREATE TABLE locked AS SELECT 1 AS id")
+        .await
+        .unwrap();
+    let (server, lock) = (db.server.clone(), db.request(json!({"action": "run", "run": "lock", "query": "BEGIN; LOCK TABLE locked; SELECT pg_sleep(4); COMMIT"})));
+    let lock = tokio::spawn(async move { server.handle(lock).await });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let error = db
+        .cancel(json!({"action": "run", "query": "UPDATE locked SET id = 2"}))
+        .await
+        .unwrap_err();
+    assert_eq!(error, "Query stopped.");
+    lock.await.unwrap().unwrap();
+    let results = db.run("SELECT id FROM locked").await.unwrap();
+    assert_eq!(results[0]["rows"], json!([["1"]]));
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn postgres_does_not_report_a_real_failure_as_stopped() {
+    let db = Db::open("postgres").await;
+    let query = "DO $$ BEGIN PERFORM pg_sleep(20); EXCEPTION WHEN query_canceled THEN RAISE 'disk full'; END $$";
+    let error = db
+        .cancel(json!({"action": "run", "query": query}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("disk full"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn mysql_says_what_ran_before_a_read_failed() {
+    let db = Db::open("mysql").await;
+    db.run("DROP TABLE IF EXISTS logs; CREATE TABLE logs (id int PRIMARY KEY, body text); INSERT INTO logs VALUES (1, '{}'), (2, 'broken')")
+        .await
+        .unwrap();
+    let error = db
+        .run("UPDATE logs SET id = 3 WHERE id = 1; SELECT JSON_EXTRACT(body, '$.x') FROM logs")
+        .await
+        .unwrap_err();
+    assert!(
+        error.starts_with("Statement 2 failed") && error.contains("already ran"),
+        "{error}"
+    );
+}
+
+/// The same id can belong to someone else's query on another server behind the address.
+#[tokio::test]
+#[ignore = "needs a database"]
+async fn mysql_never_stops_queries_on_another_server() {
+    let uri =
+        std::env::var("BRRR_TEST_MYSQL").unwrap_or("mysql://root:brrr@127.0.0.1:53306/brrr".into());
+    let stop = Stop::Mysql {
+        opts: mysql_async::Opts::from_url(&uri).unwrap(),
+        id: 1,
+        server: "9:elsewhere:3306".into(),
+    };
+    assert_eq!(
+        stop.send().await,
+        Err("reached a different server".to_string())
+    );
 }
 
 #[tokio::test]
