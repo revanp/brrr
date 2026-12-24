@@ -2,6 +2,7 @@ pub mod connection;
 pub mod profiles;
 pub mod server;
 pub mod ssh;
+pub mod stop;
 pub mod types;
 pub mod workspace;
 

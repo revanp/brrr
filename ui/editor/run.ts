@@ -13,7 +13,8 @@ export async function run(t:Tab,query:string){
  if(app.history.length>100)app.history.pop()
  t.offset=0
  if(t.mongo)t.browser=false
- await t.execute(()=>get(operation,{...t.scope,query,sort,limit}))
+ t.index=0
+ await t.execute(run=>t.mongo?get(operation,{...t.scope,query,sort,limit,run}):get('run',{...t.scope,query,run}))
  if(!t.error)app.guideStep('query')
- entry.status=(t.error?'Failed':'Completed')+' · '+t.elapsed+' ms'
+ entry.status=(t.stopped?'Stopped':t.error?'Failed':'Completed')+' · '+t.elapsed+' ms'
 }

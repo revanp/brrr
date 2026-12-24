@@ -39,9 +39,10 @@ export const Results=observer(function Results({t}:{t:Tab}){
  :t.browser?<div className="state no-rows"><strong>This {kind} is empty</strong>{t.editable?'Add the first row to get going.':mongo?'Add the first document to get going.':'There’s nothing to show yet.'}
  {t.editable&&<button className="button primary" id="firstRow" onClick={add}>＋ Add row</button>}{mongo&&<button className="button primary" id="firstDocument" onClick={()=>documentCommand(t)}>＋ Add document</button>}</div>
  :<div className="state no-rows"><strong>{mongo?'No documents':'No rows'} matched</strong>The query ran fine, it just didn’t find anything.</div>
- const status=t.loading?'Working…':t.error?'Query failed':!result?'Ready':!result.columns?.length?(result.affected??0)+' rows affected':'Returned '+count+' rows'+(t.elapsed?' · '+t.elapsed+' ms':'')+(result.more?' · More available':'')
+ const status=t.loading?'Working…':t.error?t.stopped?'Stopped':'Query failed':!result?'Ready':!result.columns?.length?(result.affected??0)+' rows affected':'Returned '+count+' rows'+(t.elapsed?' · '+t.elapsed+' ms':'')+(result.more?' · More available':'')
  return <section className="result-panel" aria-label="Query results"><div className="result-bar"><div className="result-tabs">
- <button id="result-view" disabled={t.loading} className={'result-tab'+(!structure?' active':'')} onClick={()=>{if(structure){t.mode='results';t.error=''}}}><Icon name="table"/>{mongo?'Table':'Results'}</button>
+ {t.results.length>1?t.results.map((r,i)=><button key={i} disabled={locked} className={'result-tab'+(!structure&&r===t.result?' active':'')} onClick={()=>t.show(r)}><Icon name="table"/>Result {i+1}</button>)
+ :<button id="result-view" disabled={t.loading} className={'result-tab'+(!structure?' active':'')} onClick={()=>{if(structure){t.mode='results';t.error=''}}}><Icon name="table"/>{mongo?'Table':'Results'}</button>}
  {!mongo&&<button id="structure-view" disabled={locked||!t.object} className={'result-tab'+(structure?' active':'')} onClick={()=>t.showStructure()}><Icon name="columns"/>Structure</button>}</div>
  <span id="result-count">{count} rows</span><div className="result-actions">
  <button id="compare" disabled={!t.result?.columns?.length||structure||locked} onClick={()=>app.modal=<Compare t={t}/>}>❄ Compare</button>

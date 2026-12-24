@@ -54,6 +54,8 @@ export class Tab{
  readonly id=crypto.randomUUID()
  state?:EditorState
  result?:Result
+ // Every result of the last run that has columns. `result` is the one on screen.
+ results:Result[]=[]
  structure?:Result
  indexes?:Result
  foreignKeys?:Result
@@ -61,6 +63,9 @@ export class Tab{
  checkpoint?:Result
  frozen=''
  loading=false
+ running=''
+ stopping=false
+ stopped=false
  error=''
  elapsed=0
  offset=0
@@ -73,31 +78,41 @@ export class Tab{
  index=0
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
- makeAutoObservable(this,{state:false,result:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
+ makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref})
  }
  get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
  get mongo(){return this.profile.driver==='mongo'}
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
  get editable(){return this.browser&&!this.mongo&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
- async execute(operation:()=>Promise<Result>,mode:'structure'|'results'='results'){
+ async execute(operation:(run:string)=>Promise<Result|Result[]>,mode:'structure'|'results'='results'){
  if(this.loading||this.draft)return
- this.mode=mode; this.loading=true; this.error=''
+ this.mode=mode; this.loading=true; this.error=''; this.stopping=this.stopped=false
+ const run=mode==='results'?this.running=crypto.randomUUID():''
  const start=performance.now()
  try{
- const result=await operation()
- if(mode==='structure')this.structure=result
- else this.result=result
+ const reply=await operation(run),all=Array.isArray(reply)?reply:[reply]
+ if(mode==='structure')this.structure=all[0]
+ else{
+ this.results=all.filter(r=>r.columns.length)
+ this.result=this.results[0]??{columns:[],rows:[],affected:all.reduce((sum,r)=>sum+(r.affected??0),0)}
+ }
  }catch(e){
  this.error=message(e)
  if(mode==='structure')this.structure=undefined
- else this.result=undefined
- }finally{this.elapsed=Math.round(performance.now()-start);this.loading=false}
+ else{this.result=undefined;this.results=[];this.stopped=this.stopping}
+ }finally{this.running='';this.elapsed=Math.round(performance.now()-start);this.loading=false}
  }
+ async stop(){
+ if(!this.running||this.stopping)return
+ this.stopping=true
+ try{if(!await get('cancel',{run:this.running}))this.stopping=false}catch(e){this.stopping=false;app.toast(message(e))}
+ }
+ show(result:Result){this.result=result;this.index=0;this.mode='results';this.error=''}
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
  this.offset=offset;this.index=0
- return this.execute(()=>get('preview',{...this.scope,offset}))
+ return this.execute(run=>get('preview',{...this.scope,offset,run}))
  }
  showStructure(){
  const item=this.object

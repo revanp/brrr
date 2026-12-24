@@ -29,7 +29,7 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  {row.map((v,j)=>{
  const key=i+'-'+j,text=display(v)
  const current=t?.draft&&t.result?.rows[i]?.[j]!==v
- const numeric=typeof v==='number'||['id','revenue','orders'].includes(data.columns[j])
+ const numeric=typeof v==='number'||/^((big|small|medium|tiny)?int\d?|float\d?|double|decimal|numeric|money|oid)$/.test(data.types?.[j]??'')
  return <td key={j} title={text} className={[v==null?'null':numeric?'numeric':'',current?'changed':'',focus===key?'focused':''].join(' ')}
  onClick={()=>select(key)} onDoubleClick={()=>{if(t?.editable)edit(key)}}>
  {editing===key?<CellInput value={String(v??'')} onSave={value=>save(i,j,value)}/>:text}</td>
