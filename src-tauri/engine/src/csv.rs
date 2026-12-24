@@ -530,6 +530,23 @@ mod tests {
     }
 
     #[test]
+    fn copies_are_deleted_with_their_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.csv");
+        std::fs::write(&path, "id\n1\n").unwrap();
+        let settings = Settings {
+            file: path.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let source = Source::new(&settings).unwrap();
+        let copy = source.database(false).unwrap().to_path_buf();
+        assert!(copy.exists());
+        drop(source);
+        assert!(!copy.exists());
+        assert!(path.exists());
+    }
+
+    #[test]
     fn only_lossless_numbers_become_numbers() {
         for text in ["0", "-1.5", "10.50", "123456789012.345"] {
             assert!(is_decimal(text), "{text}");
