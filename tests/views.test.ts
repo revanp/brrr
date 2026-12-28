@@ -46,6 +46,11 @@ test('MongoDB pipelines are passed on as typed',()=>{
  expect(JSON.parse(text)).toMatchObject({create:'v',viewOn:'c'})
  const before=viewFromMongo('v',{viewOn:'c',pipeline:[]})
  expect(JSON.parse(saveView('mongo','db',change(before,{source:'d'}),before).text)).toEqual({collMod:'v',viewOn:'d',pipeline:[]})
+ const sorted=viewFromMongo('v',{viewOn:'c',pipeline:[],collation:{locale:'en',strength:2}})
+ expect(JSON.parse(saveView('mongo','db',sorted).text)).toMatchObject({create:'v',collation:{locale:'en',strength:2}})
+ expect(JSON.parse(previewView('mongo',sorted.view,'[]',5)).collation).toEqual({locale:'en',strength:2})
+ // The server refuses another one, and keeps the one it has.
+ expect(JSON.parse(saveView('mongo','db',change(sorted,{source:'d'}),sorted).text)).not.toHaveProperty('collation')
  expect(previewView('mongo',view,big,5)).toContain('12345678901234567890')
  expect(JSON.parse(previewView('mongo',view,'[]',5)).pipeline).toEqual([{$limit:5}])
  expect(()=>previewView('mongo',view,'[{"$out":"c"}]',5)).toThrow()
@@ -66,13 +71,14 @@ test.skipIf(!postgres)('PostgreSQL keeps what the view designer asks for',async(
  expect((await read('v')).view).toMatchObject({check:'',barrier:true,invoker:true,comment:'',owner:'brrr_reader'})
 
  await save({view:newView('brrr_views',{name:'m',materialized:true,comment:'Kept'}),body:'SELECT a FROM brrr_views.t'})
- await sql.unsafe('CREATE UNIQUE INDEX m_a ON brrr_views.m(a);GRANT SELECT ON brrr_views.m TO brrr_reader WITH GRANT OPTION;GRANT SELECT ON brrr_views.m TO PUBLIC')
+ await sql.unsafe('CREATE UNIQUE INDEX m_a ON brrr_views.m(a);GRANT SELECT ON brrr_views.m TO brrr_reader WITH GRANT OPTION;GRANT SELECT ON brrr_views.m TO PUBLIC;COMMENT ON COLUMN brrr_views.m.a IS \'it\'\'s \\ here\';COMMENT ON INDEX brrr_views.m_a IS \'Fast\'')
  const m=await read('m'),next=change(m,{},'SELECT a, b FROM brrr_views.t')
  expect(saveView('postgres','postgres',next,m).rebuilds).toBe(true)
  expect(saveView('postgres','postgres',change(m,{comment:'New'}),m).rebuilds).toBe(false)
  await save(next,m)
  const after=await read('m')
  expect(after.view).toEqual(m.view)
+ expect(after.view.was?.comments).toHaveLength(2)
  expect(after.body).toContain('b')
  await sql.unsafe('REFRESH MATERIALIZED VIEW CONCURRENTLY brrr_views.m')
  // Something depends on it, so nothing may change.

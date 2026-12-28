@@ -22,6 +22,16 @@ export async function listObjects({p,database,schema}:Ready):Promise<Entity[]>{
  const all=await get('objects',{connection:p.id,database})
  return all.filter(o=>(p.driver!=='postgres'||o.schema===schema)&&!(p.driver==='mongo'&&o.name.startsWith('system.'))&&/^(?:base table|view|materialized view|collection|timeseries)$/i.test(o.kind))
 }
+/** Tables kept in parts, as pairs of a part and the whole it belongs to. */
+async function parts({p,database,schema}:Ready):Promise<[string,string][]>{
+ if(p.driver!=='postgres')return []
+ return JSON.parse(String((await ask(p,database,`SELECT coalesce(json_agg(json_build_array(c.relname,w.relname)),'[]') FROM pg_inherits i JOIN pg_class c ON c.oid=i.inhrelid JOIN pg_class w ON w.oid=i.inhparent JOIN pg_namespace n ON n.oid=w.relnamespace WHERE c.relispartition AND w.relkind='p' AND c.relnamespace=n.oid AND n.nspname='${schema.replaceAll("'","''")}'`)).rows[0][0]))
+}
+/** What to offer for copying. The rows of a part already come along with the whole, unless only that part is asked for. */
+export async function listSources(from:Ready,only:string[]=[]):Promise<Entity[]>{
+ const [all,split]=await Promise.all([listObjects(from),parts(from)])
+ return all.filter(e=>only.includes(e.name)||!split.some(([part,whole])=>part===e.name&&all.some(o=>o.name===whole)))
+}
 /** What the target has. `counts` marks numbers PostgreSQL gives out by itself. */
 export async function fieldsOf({p,database}:Ready,item:Entity):Promise<Existing[]>{
  if(p.driver==='mongo'||kindOf(item)!=='table')return []
@@ -90,17 +100,19 @@ async function readCollations(to:Ready,loaded:Loaded[]):Promise<Input['collation
 }
 /** Reads everything a plan needs. A table that can't be read says why, and the others go on. */
 export async function gather(from:Ready,to:End,format:Engine|undefined,items:Item[],entities:Entity[],options:Input['options'],progress:(done:number)=>void):Promise<Input>{
- const file=!!format,there=file?[]:await listObjects(to as Ready)
+ const file=!!format,there=file?[]:await listObjects(to as Ready),split=new Set((await parts(from)).map(([,whole])=>whole))
  let done=0
  const loaded=await each(items,async(item):Promise<Loaded>=>{
  const entity=entities.find(o=>o.name===item.name)!,found=there.find(o=>o.name===item.target.trim())
  try{
  const [mine,existing]=await Promise.all([read(from,item,entity),found&&fieldsOf(to as Ready,found)])
- return {item,existing,...mine}
+ return {item,existing,...(split.has(item.name)&&{partitioned:true}),...mine}
  }catch(e){return {item,problem:'It couldn’t be read: '+message(e)}}finally{progress(++done)}
  })
  const engine=engineOf(from.p),target=format??engineOf(to.p!)
- const input:Input={from:{engine,database:from.database,schema:from.schema},to:{engine:target,database:to.database,schema:file&&target==='postgres'?'public':to.schema},file,options,loaded,there:there.map(o=>o.name)}
+ const input:Input={from:{engine,database:from.database,schema:from.schema},
+ // A file has no database, even when one was chosen before.
+ to:{engine:target,database:file?'':to.database,schema:!file?to.schema:target==='postgres'?'public':''},file,options,loaded,there:there.map(o=>o.name)}
  if(engine==='postgres'&&target==='postgres'){
  const types=loaded.flatMap(l=>l.table?.fields.map(f=>f.type)??[])
  input.enums=(await readEnums(from,to,file))?.filter(e=>types.some(t=>t.replace(/\[\]$/,'').replaceAll('"','').split('.').at(-1)===e.name))

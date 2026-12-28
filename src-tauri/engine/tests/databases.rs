@@ -669,6 +669,78 @@ mod transfers {
         assert_eq!(same[0]["rows"], json!([["3"]]));
     }
 
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn postgres_to_sqlite_keeps_floats() {
+        let pg = Db::open("postgres").await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("floats.db");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE floats (id integer, v real)")
+            .unwrap();
+        pg.run("DROP TABLE IF EXISTS floats; CREATE TABLE floats AS SELECT 1 AS id, 0.1::float8 + 0.2::float8 AS v UNION ALL SELECT 2, -1.7976931348623157e308")
+            .await
+            .unwrap();
+        let request = json!({"action": "connect", "driver": "sqlite", "connection": "file", "settings": {"file": path}});
+        pg.server
+            .handle(serde_json::from_value(request).unwrap())
+            .await
+            .unwrap();
+        let steps = json!([{"kind": "copy", "from": "floats", "to": "floats", "columns": columns(&[("id", "integer"), ("v", "real")])}]);
+        let order = order(
+            &pg,
+            &pg,
+            "main",
+            json!({"steps": steps, "target": {"connection": "file", "database": "main", "schema": "main"}}),
+        );
+        pg.server.transfer(order, |_| {}).await.unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let read = |id: i64| -> f64 {
+            conn.query_row("SELECT v FROM floats WHERE id = ?", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((read(1), read(2)), (0.1 + 0.2, f64::MIN));
+    }
+
+    /// A row the server can't take has to be refused, because sending it would end the connection.
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mysql_leaves_out_rows_that_are_too_large() {
+        let (pg, my) = pair("postgres", "mysql").await;
+        let packet = my.run("SELECT @@max_allowed_packet").await.unwrap()[0]["rows"][0][0]
+            .to_string()
+            .trim_matches('"')
+            .parse::<usize>()
+            .unwrap();
+        // Written as hex digits, so half of it is already too much.
+        let size = packet / 2;
+        pg.run(&format!("DROP TABLE IF EXISTS large_rows; CREATE TABLE large_rows AS SELECT i AS id, CASE i WHEN 2 THEN convert_to(repeat('x', {size}), 'UTF8') ELSE '\\x00'::bytea END AS body FROM generate_series(1, 3) i"))
+            .await
+            .unwrap();
+        my.run("DROP TABLE IF EXISTS large_rows; CREATE TABLE large_rows (id INT PRIMARY KEY, body LONGBLOB)")
+            .await
+            .unwrap();
+        for (lenient, kept) in [(false, "0"), (true, "2")] {
+            let steps = json!([{"kind": "copy", "from": "large_rows", "to": "large_rows", "columns": columns(&[("id", "int"), ("body", "longblob")])}]);
+            let result = pg
+                .server
+                .transfer(
+                    order(&pg, &my, "", json!({"steps": steps, "lenient": lenient})),
+                    |_| {},
+                )
+                .await;
+            match result {
+                Ok(_) => assert!(lenient),
+                Err(e) => assert!(!lenient && e.contains("max_allowed_packet"), "{e}"),
+            }
+            let rows = my.run("SELECT count(*) FROM large_rows").await.unwrap();
+            assert_eq!(rows[0]["rows"], json!([[kept]]));
+        }
+        my.run("DROP TABLE large_rows").await.unwrap();
+        pg.run("DROP TABLE large_rows").await.unwrap();
+    }
+
     async fn leaves_out_bad_rows(driver: &str) {
         let (source, target) = pair(driver, driver).await;
         let table = format!("lenient_{driver}");

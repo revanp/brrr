@@ -13,8 +13,8 @@ export interface View {
  check:string
  // PostgreSQL. `keep` holds storage options the form doesn't show.
  barrier:boolean;invoker:boolean;owner:string;comment:string;keep:string[]
- // MongoDB: the collection it reads.
- source:string
+ // MongoDB: the collection it reads, and how it compares text, which can't change later.
+ source:string;collation?:object
  // Set when it was read from the server.
  was?:Origin
 }
@@ -24,7 +24,7 @@ export interface Origin {
  // SQLite drops these with the view.
  triggers?:string[]
  // Materialized views can only be replaced by dropping them.
- indexes?:string[];grants?:string[];columnGrants?:boolean;populated?:boolean;tablespace?:string|null;method?:string|null
+ indexes?:string[];grants?:string[];comments?:string[];columnGrants?:boolean;populated?:boolean;tablespace?:string|null;method?:string|null
 }
 export interface Definition {view:View;body:string}
 
@@ -39,18 +39,23 @@ export function pgViewQuery(schema:string,name:string){
  'owner',pg_get_userbyid(c.relowner),'comment',obj_description(c.oid,'pg_class'),'populated',c.relispopulated,
  'tablespace',(SELECT spcname FROM pg_tablespace WHERE oid=c.reltablespace),'method',(SELECT amname FROM pg_am WHERE oid=c.relam),
  'indexes',(SELECT json_agg(pg_get_indexdef(i.indexrelid)||';' ORDER BY i.indexrelid) FROM pg_index i WHERE i.indrelid=c.oid),
+ 'comments',(SELECT json_agg(x.line) FROM (
+  -- The new query may no longer have the column, which shouldn't stop it from being saved.
+  SELECT format('DO %L;',format('BEGIN COMMENT ON COLUMN %I.%I.%I IS %L; EXCEPTION WHEN undefined_column THEN NULL; END',n.nspname,c.relname,a.attname,col_description(c.oid,a.attnum))) AS line
+  FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND col_description(c.oid,a.attnum) IS NOT NULL
+  UNION ALL SELECT format('COMMENT ON INDEX %I.%I IS %L;',n.nspname,x.relname,obj_description(x.oid,'pg_class')) FROM pg_index i JOIN pg_class x ON x.oid=i.indexrelid WHERE i.indrelid=c.oid AND obj_description(x.oid,'pg_class') IS NOT NULL) x),
  'grants',(SELECT json_agg('GRANT '||a.privilege_type||' ON '||format('%I.%I',n.nspname,c.relname)||' TO '||CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END||CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END||';' ORDER BY a.grantee,a.privilege_type) FROM aclexplode(c.relacl) a WHERE a.grantee<>c.relowner),
  'columnGrants',EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=c.oid AND attacl IS NOT NULL))
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind IN ('v','m') AND n.nspname=${text(schema)} AND c.relname=${text(name)}`
 }
-export interface PgView {kind:string;body:string;options:string[];owner:string;comment:string|null;populated:boolean;tablespace:string|null;method:string|null;indexes:string[]|null;grants:string[]|null;columnGrants:boolean}
+export interface PgView {kind:string;body:string;options:string[];owner:string;comment:string|null;populated:boolean;tablespace:string|null;method:string|null;indexes:string[]|null;grants:string[]|null;comments:string[]|null;columnGrants:boolean}
 export function viewFromPostgres(schema:string,name:string,v:PgView):Definition{
  const options=new Map(v.options.map(o=>[o.slice(0,o.indexOf('=')),o.slice(o.indexOf('=')+1)]))
  const on=(key:string)=>/^(?:true|on|yes|1)$/i.test(options.get(key)??'')
  const comment=v.comment??'',materialized=v.kind==='m'
  return {body:trimmed(v.body),view:newView(schema,{name,materialized,check:(options.get('check_option')??'').toUpperCase(),barrier:on('security_barrier'),invoker:on('security_invoker'),owner:v.owner,comment,
  keep:v.options.filter(o=>!/^(?:check_option|security_barrier|security_invoker)=/.test(o)),
- was:{owner:v.owner,comment,...(materialized&&{indexes:v.indexes??[],grants:v.grants??[],columnGrants:v.columnGrants,populated:v.populated,tablespace:v.tablespace,method:v.method})}})}
+ was:{owner:v.owner,comment,...(materialized&&{indexes:v.indexes??[],grants:v.grants??[],comments:v.comments??[],columnGrants:v.columnGrants,populated:v.populated,tablespace:v.tablespace,method:v.method})}})}
 }
 /** Reads SHOW CREATE VIEW, or nothing when it says something the form can't show. */
 export function viewFromMysql(name:string,sql:string):Definition|undefined{
@@ -67,8 +72,8 @@ export function viewFromSqlite(name:string,sql:string,triggers:string[]):Definit
  const m=new RegExp(`^CREATE\\s+VIEW\\s+(?:${word}\\s*\\.\\s*)?${word}\\s*(?:\\((${word}(?:\\s*,\\s*${word})*)\\s*\\)\\s*)?AS\\b\\s*(.*)$`,'is').exec(sql)
  return m?{body:trimmed(m[2]),view:newView('main',{name,columns:m[1]??'',was:{triggers}})}:undefined
 }
-export function viewFromMongo(name:string,options:{viewOn:string;pipeline?:unknown[]}):Definition{
- return {body:JSON.stringify(options.pipeline??[],null,2),view:newView('',{name,source:options.viewOn,was:{}})}
+export function viewFromMongo(name:string,options:{viewOn:string;pipeline?:unknown[];collation?:object}):Definition{
+ return {body:JSON.stringify(options.pipeline??[],null,2),view:newView('',{name,source:options.viewOn,...(options.collation!==undefined&&{collation:options.collation}),was:{}})}
 }
 function pipeline(body:string){
  let stages:unknown
@@ -89,7 +94,7 @@ export function previewView(driver:ViewDriver,v:View,body:string,limit:number){
  if(stages.some(s=>s&&typeof s==='object'&&('$out' in s||'$merge' in s)))throw Error('A view can’t use $out or $merge.')
  // The body is passed on as typed, because parsing it would round large numbers.
  const list=body.trim().slice(1,-1).trim()
- return '{"aggregate":'+JSON.stringify(v.source.trim())+',"pipeline":['+(stages.length?list+',':'')+'{"$limit":'+limit+'}],"cursor":{"batchSize":'+limit+'},"maxTimeMS":30000}'
+ return '{"aggregate":'+JSON.stringify(v.source.trim())+',"pipeline":['+(stages.length?list+',':'')+'{"$limit":'+limit+'}],'+(v.collation?'"collation":'+JSON.stringify(v.collation)+',':'')+'"cursor":{"batchSize":'+limit+'},"maxTimeMS":30000}'
 }
 export interface Saving {
  // Empty when nothing changed. A command on MongoDB.
@@ -106,7 +111,7 @@ export function saveView(driver:ViewDriver,db:string,{view:v,body}:Definition,be
  if(!v.source.trim())throw Error('Choose the collection it reads from.')
  if(/[\0$]/.test(name))throw Error('Enter a valid view name.')
  if(before&&before.body===body&&before.view.source===v.source)return {text:'',rebuilds:false}
- return {rebuilds:false,text:'{\n"'+(before?'collMod':'create')+'": '+JSON.stringify(name)+',\n"viewOn": '+JSON.stringify(v.source.trim())+',\n"pipeline": '+body.trim()+'\n}'}
+ return {rebuilds:false,text:'{\n"'+(before?'collMod':'create')+'": '+JSON.stringify(name)+',\n"viewOn": '+JSON.stringify(v.source.trim())+(v.collation&&!before?',\n"collation": '+JSON.stringify(v.collation):'')+',\n"pipeline": '+body.trim()+'\n}'}
  }
  const sql=query(body),self=id(driver,driver==='mysql'?db:v.schema)+'.'+id(driver,name)
  const columns=v.columns.trim()?' ('+v.columns.trim()+')':''
@@ -129,7 +134,7 @@ export function saveView(driver:ViewDriver,db:string,{view:v,body}:Definition,be
  if(rebuilds)out.push('DROP MATERIALIZED VIEW '+self+';')
  // Replacing a view resets the options that aren't repeated.
  out.push('CREATE '+(before&&!rebuilds?'OR REPLACE ':'')+kind+self+(was?.method&&was.method!=='heap'?' USING '+id(driver,was.method):'')+(options.length?'\nWITH ('+options.join(', ')+')':'')+(was?.tablespace?'\nTABLESPACE '+id(driver,was.tablespace):'')+' AS\n'+sql+(was?.populated===false?'\nWITH NO DATA':'')+'\n;')
- if(rebuilds)out.push(...was?.indexes??[],...was?.grants??[])
+ if(rebuilds)out.push(...was?.indexes??[],...was?.comments??[],...was?.grants??[])
  }
  if(rebuilds?v.comment.trim():v.comment!==(was?.comment??''))out.push('COMMENT ON '+kind+self+' IS '+(v.comment.trim()?text(v.comment.trim()):'NULL')+';')
  // Last, because only the owner can still change it after this.

@@ -20,7 +20,7 @@ use mysql_async::{Conn as MysqlConn, Value as MysqlValue};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params_from_iter, Connection as SqliteConnection};
 use serde::{Deserialize, Serialize};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -126,6 +126,8 @@ pub struct Progress {
 /// What went wrong, by how much of the transfer it ends.
 enum Trouble {
     Row(String),
+    /// More than fits in one statement, which fewer rows may still do.
+    Large(String),
     Table(String),
     Transfer(String),
 }
@@ -134,7 +136,7 @@ use Trouble::*;
 impl Trouble {
     fn text(self) -> String {
         match self {
-            Row(text) | Table(text) | Transfer(text) => text,
+            Row(text) | Large(text) | Table(text) | Transfer(text) => text,
         }
     }
 }
@@ -165,6 +167,8 @@ enum Target {
         file: Box<BufWriter<NamedTempFile>>,
         path: PathBuf,
         driver: String,
+        /// Where the file goes back to when what is being written fails.
+        mark: u64,
     },
 }
 
@@ -516,6 +520,12 @@ fn pg_cell(ty: &Type, value: &str) -> Cell {
     match *ty {
         Type::BOOL => Cell::Bool(value == "t"),
         Type::INT2 | Type::INT4 | Type::INT8 => value.parse().map_or_else(|_| text(), Cell::Int),
+        // PostgreSQL writes up to 17 digits, which don't mean that SQLite would round it. The names of
+        // other values, such as NaN, stay text, because SQLite would make NULL of them.
+        Type::FLOAT8 => match value.parse::<f64>() {
+            Ok(v) if v.is_finite() => Cell::Float(v),
+            _ => text(),
+        },
         Type::BYTEA => unhex(value).map_or_else(text, Cell::Bytes),
         // Both sessions use UTC, and only PostgreSQL writes the offset.
         Type::TIMESTAMPTZ => Cell::Text(value.strip_suffix("+00").unwrap_or(value).to_string()),
@@ -690,6 +700,7 @@ impl Target {
             file: Box::new(out),
             path: file.path.clone(),
             driver: file.driver.clone(),
+            mark: 0,
         })
     }
 
@@ -804,13 +815,22 @@ impl Target {
 
     async fn begin(&mut self, control: &Control) -> Result<(), String> {
         match self {
-            Self::File { .. } => Ok(()),
+            Self::File { file, mark, .. } => {
+                *mark = file.stream_position().map_err(|e| e.to_string())?;
+                Ok(())
+            }
             _ => self.run("BEGIN", false, control).await,
         }
     }
 
     async fn end(&mut self, keep: bool, control: &Control) -> Result<(), String> {
         match self {
+            Self::File { file, mark, .. } if !keep => {
+                // Seeking also writes what is still in memory, so nothing of it can follow later.
+                file.seek(SeekFrom::Start(*mark))
+                    .and_then(|at| file.get_ref().as_file().set_len(at))
+                    .map_err(|e| e.to_string())
+            }
             Self::File { .. } => Ok(()),
             _ => {
                 self.run(if keep { "COMMIT" } else { "ROLLBACK" }, false, control)
@@ -869,8 +889,14 @@ impl Target {
                     }
                 }
             }
-            Self::Mysql { conn, .. } => {
+            Self::Mysql { conn, packet } => {
                 let query = insert("mysql", table, rows)?;
+                // The server closes the connection when it gets more than this.
+                if query.len() + 1 >= *packet {
+                    return Err(Large(format!(
+                        "A row takes more than the {packet} bytes the target accepts at once. Raise max_allowed_packet there first."
+                    )));
+                }
                 conn.query_drop(query)
                     .await
                     .map_err(|e| mysql_trouble(&e, control))?;
@@ -945,6 +971,7 @@ impl Target {
                 mut file,
                 path,
                 driver,
+                ..
             } => {
                 if driver == "sqlite" {
                     writeln!(file, "COMMIT;").map_err(|e| e.to_string())?;
@@ -1269,15 +1296,19 @@ async fn write_batch(
         }
         match result {
             Ok(()) => tally.add(part.len()),
-            Err(Row(e)) if order.lenient => {
+            Err(trouble)
+                if part.len() > 1
+                    && (matches!(trouble, Large(_))
+                        || order.lenient && matches!(trouble, Row(_))) =>
+            {
                 control.check().map_err(Transfer)?;
-                if part.len() == 1 {
-                    tally.refuse(e)?;
-                } else {
-                    let (first, second) = part.split_at(part.len() / 2);
-                    parts.push(second);
-                    parts.push(first);
-                }
+                let (first, second) = part.split_at(part.len() / 2);
+                parts.push(second);
+                parts.push(first);
+            }
+            Err(Row(e) | Large(e)) if order.lenient => {
+                control.check().map_err(Transfer)?;
+                tally.refuse(e)?;
             }
             Err(e) => return Err(e),
         }
@@ -1562,6 +1593,29 @@ mod tests {
             })
             .unwrap();
         assert_eq!(rows, 1667);
+        // A table that fails leaves none of its rows in the file, and what follows is still there.
+        let after = json!({"kind": "run", "text": "CREATE TABLE last (id);"});
+        for whole in [true, false] {
+            let create =
+                json!({"kind": "run", "text": "CREATE TABLE t (id INTEGER PRIMARY KEY, v);"});
+            let mut broken = copy("t");
+            broken["filter"] = json!("id < 2400 OR abs(-9223372036854775808) > id");
+            let order = json!({"file": {"driver": "sqlite"}, "lenient": true, "whole": whole, "steps": [create, broken, after]});
+            let (dir, result, said) = transfer(order).await;
+            assert_eq!(result, Ok(true));
+            assert!(said.iter().any(|p| p["state"] == "failed"));
+            let sql = std::fs::read_to_string(dir.path().join("out.sql")).unwrap();
+            let fresh = Connection::open_in_memory().unwrap();
+            fresh.execute_batch(&sql).unwrap();
+            let kept: i64 = fresh
+                .query_row(
+                    "SELECT count(*) FROM t, (SELECT count(*) FROM last)",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(kept, if whole { 0 } else { 2000 });
+        }
         // A transfer that fails leaves no half file.
         let order = json!({"file": {"driver": "sqlite"}, "steps": [copy("t"), {"kind": "copy", "from": "nope", "to": "t"}]});
         let (dir, result, _) = transfer(order).await;

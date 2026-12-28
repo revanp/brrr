@@ -37,11 +37,13 @@ export function readSqlite(name:string,raw:Raw):SqliteTable{
  }
  return {design,sql:raw.sql,indexes:raw.indexes.flatMap(x=>x.sql??[]),triggers:raw.triggers}
 }
+// SQLite reports a default without the brackets that anything but a plain value needs.
+const given=(value:string)=>/^(?:[-+]?[\w.]+(?:e[-+]?\d+)?|x?'(?:[^']|'')*'|"(?:[^"]|"")*")$/i.test(value)?value:'('+value+')'
 /** Creates a table with its keys. SQLite can’t add those later. */
 export function writeSqlite(d:Design){
  const name=(field:string)=>id(d.fields.find(f=>f.id===field)!.name),list=(fields:string[])=>'('+fields.map(name).join(', ')+')'
  const keys=d.fields.filter(f=>f.key),counts=keys.length===1&&keys[0].auto&&/int/i.test(keys[0].type)
- const body=d.fields.map(f=>id(f.name)+' '+(counts&&f===keys[0]?'integer PRIMARY KEY AUTOINCREMENT':f.type+(f.required||f.key?' NOT NULL':'')+(f.value.trim()?' DEFAULT '+f.value.trim():'')))
+ const body=d.fields.map(f=>id(f.name)+' '+(counts&&f===keys[0]?'integer PRIMARY KEY AUTOINCREMENT':f.type+(f.required||f.key?' NOT NULL':'')+(f.value.trim()?' DEFAULT '+given(f.value.trim()):'')))
  if(keys.length&&!counts)body.push('PRIMARY KEY '+list(keys.map(f=>f.id)))
  for(const u of d.uniques)body.push('UNIQUE '+list(u.columns))
  for(const f of d.foreign){
