@@ -22,6 +22,7 @@ export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
  if(p.connected&&!isLocal(p.driver))actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ if(p.connected&&!isLocal(p.driver))actions.push(['Users',()=>app.users(p),'user'])
  actions.push(['Transfer data',()=>openTransfer(p),'transfer'])
  for(const name of app.folders)if(name!==p.folder)actions.push(['Move to '+name,()=>app.arrange({[p.id]:name}),'folder'])
  if(p.folder)actions.push(['Move out of '+p.folder,()=>app.arrange({[p.id]:null}),'folder'])
@@ -147,7 +148,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  {viewFolder(name)}{!!materialized.length&&folder('Materialized views',materialized,['Create materialized view',()=>app.designView(p,db,name,true)],name+'/materialized')}</Collapse></div>
  }
  const title=app.alias(p,db)
- return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(pg&&place.schema)} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
+ return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(pg&&place.schema)&&active?.designer!=='users'} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
  <Collapse open={expanded}>
  {!items?<div className="tree-note">{failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>}</div>
  :app.filter&&!shown.length?<div className="tree-note">No matching objects</div>
@@ -234,6 +235,7 @@ const Profile=observer(function Profile({p}:{p:Connection}){
  <Collapse open={p.opened}>
  {!p.databases.length&&<div className="tree-note">{p.connected?'No databases found':'Not connected'}</div>}
  {p.databases.map(db=><Database key={db} p={p} db={db}/>)}
+ {p.connected&&!isLocal(p.driver)&&!app.filter&&<Row label="Users" glyph="user" selected={app.active?.designer==='users'&&app.active.profile===p} onClick={()=>app.users(p)}/>}
  </Collapse>
  </div>
 })
