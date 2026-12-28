@@ -644,6 +644,11 @@ kbd,
   width: 13px;
   height: 13px;
 }
+#appearance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .status-divider {
   width: 1px;
   height: 12px;
@@ -910,9 +915,6 @@ kbd {
   border-right: 1px solid var(--line);
   padding: 0 10px;
   justify-content: space-between;
-}
-.mac .brand {
-  padding-left: clamp(81px, 7vw, 110px);
 }
 #home {
   padding: 0 8px;
@@ -1322,12 +1324,6 @@ dialog .bar > input[type='checkbox'] + * {
   .mongo .toolbar-actions #open-file,
   .mongo .toolbar-actions #save-file {
     display: none;
-  }
-  .mac .brand {
-    padding-right: 2px;
-  }
-  .mac .brand #home {
-    padding: 0;
   }
 }
 .explorer-head {
