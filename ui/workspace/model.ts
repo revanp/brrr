@@ -4,6 +4,7 @@ import type {EditorState} from '@codemirror/state'
 import type {Condition,Diagram,Entity,Order,Profile,Result,SavedQuery,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
 import {newView,type View} from '../views/design'
+import type {Access} from '../users/changes'
 import {api,ask,get,mac,message,request} from '../api'
 import {isLocal} from '../engines'
 import {packFind,unpackFind} from '../editor/saved'
@@ -64,9 +65,10 @@ export class Connection {
 /** A result with changes that aren’t saved yet. `removed` holds the indexes of rows to delete. */
 export interface Draft extends Result{removed?:number[]}
 export class Tab{
- designer:''|'table'|'view'=''
+ designer:''|'table'|'view'|'users'=''
  design?:Design
  view?:View
+ access?:Access
  // Goes up when a view is read again, so its editor starts over with the new text.
  version=0
  section:Section='fields'
@@ -123,7 +125,7 @@ export class Tab{
  this.content=this.clean=text
  makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
  }
- get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched||!!this.view&&(this.content!==this.text||JSON.stringify(this.view)!==this.untouched)}
+ get unsaved(){return !!this.draft||!!this.access?.changed||!!this.design&&JSON.stringify(this.design)!==this.untouched||!!this.view&&(this.content!==this.text||JSON.stringify(this.view)!==this.untouched)}
  // The text that goes to disk.
  get body(){
  const {content,object,sort,limit}=this
@@ -300,6 +302,12 @@ class Workspace{
  designView(p:Connection,db:string,schema:string,materialized=false){
  const t=this.add(p,db,undefined,p.driver==='mongo'?'[]':'','New view')
  t.designer='view';t.section='definition';t.view=newView(schema,{materialized});t.untouched=JSON.stringify(t.view)
+ }
+ /** One tab per connection shows who can sign in to it. */
+ users(p:Connection){
+ const open=this.tabs.find(t=>t.designer==='users'&&t.profile===p),place=this.place
+ if(open)return this.select(open)
+ this.add(p,p.driver==='mongo'?'admin':place?.profile===p?place.database:p.databases[0]??'',undefined,'','Users of '+p.name).designer='users'
  }
  edit(p:Connection,db:string,item:Entity){
  const open=this.tabs.find(t=>t.designer&&t.profile===p&&t.database===db&&same(t.object,item))

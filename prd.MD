@@ -278,7 +278,7 @@ Disetujui pemilik produk pada 28 Desember 2026. Dikerjakan berurutan; User acces
 - Batas 30 detik berlaku per batch. Batas query biasa tidak berubah.
 - Drop target mati secara bawaan, tanpa `CASCADE`, dan meminta nama target diketik.
 
-**3. User access.** Pengelolaan pengguna dan hak akses di server database, seperti menu User di Navicat: MySQL, role PostgreSQL, dan pengguna MongoDB, ditambah Privilege Manager per objek. Kata sandi disamarkan di pratinjau dan tidak masuk riwayat atau log. SQLite dan CSV tidak punya pengguna.
+**3. User access.** Pengelolaan pengguna dan hak akses di server database, seperti menu User di Navicat: MySQL, role PostgreSQL, dan pengguna MongoDB, dengan hak akses per database, schema, dan tabel. Tampilan sebaliknya, yaitu Privilege Manager per objek, belum dibuat. Kata sandi disamarkan di pratinjau dan tidak masuk riwayat atau log. SQLite dan CSV tidak punya pengguna.
 
 ### Cakupan v0.4
 

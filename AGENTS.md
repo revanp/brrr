@@ -38,7 +38,7 @@
 
 - The Husky pre-commit hook (`.husky/pre-commit`) runs `bun run lint`, `bun run typecheck`, `bun run test`, `cargo fmt --check`, and `bun run tauri:test` on every commit.
 - `bun run test` runs `tests/*.test.ts` with Bun. Test real implementation helpers (`ui/import.ts`, `ui/schema.ts`, `shared/updates.ts`) rather than duplicating logic or heavily mocking globals.
-- `src-tauri/engine/tests/databases.rs`, `tests/servers.test.ts` and parts of `tests/views.test.ts` and `tests/transfer.test.ts` need real servers. The first is `#[ignore]`d and the others skip those tests unless `BRRR_TEST_POSTGRES`, `BRRR_TEST_MYSQL` and, for one of them, `BRRR_TEST_MARIADB` are set. CI runs them all in the `databases` job, whose service definitions show the images, ports and passwords to use locally. Run them when you change queries, edits or generated SQL.
+- `src-tauri/engine/tests/databases.rs`, `tests/servers.test.ts` and parts of `tests/views.test.ts`, `tests/transfer.test.ts` and `tests/users.test.ts` need real servers. The first is `#[ignore]`d and the others skip those tests unless `BRRR_TEST_POSTGRES`, `BRRR_TEST_MYSQL` and, for some, `BRRR_TEST_MARIADB` are set. CI runs them all in the `databases` job, whose service definitions show the images, ports and passwords to use locally. Run them when you change queries, edits or generated SQL.
 - For UI or connection-flow changes, also verify manually with `bun run start`.
 
 ## Domain Invariants
@@ -48,6 +48,7 @@
 - **SQL cell edits & imports**: Require a primary key (and InnoDB on MySQL). Run updates/imports in a single transaction; roll back the batch if the primary key and original edited values fail to match exactly one row.
 - **Table filters**: Check column names against the catalog, take operators from the fixed list in `workspace.rs`, and always bind values.
 - **Data transfer**: `ui/transfer/plan.ts` writes the SQL and the engine runs it and moves the rows on connections of its own, reading the source from one read-only snapshot. Dropping on the target is off by default, needs the typed name and never cascades. A stopped or failed table keeps none of its new rows unless the user turned that off. Values that don't fit are refused, never changed silently. Saved transfers (`transfers.json`, `0600`) hold no secrets.
+- **Users and privileges**: `ui/users/access.ts` writes only what differs from what the server says now. A password is masked in every preview, never enters history or logs, and reaches PostgreSQL as a SCRAM verifier when it's plain ASCII. Revoking never cascades, dropping needs the typed name, and Brrr never offers to drop the account it signs in with.
 - **CSV connections**: Read-only. The files are copied into a temporary SQLite database that is opened read-only, and Brrr never writes to the originals.
 - **SQLite connections**: Only open files that already exist; never create one from a mistyped path.
 - **Destructive DDL**: Drop table/column/index/foreign key actions must never request automatic `CASCADE` and must keep exact-name confirmation.

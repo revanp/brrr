@@ -76,6 +76,15 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 - **Continue after an error** leaves out rows the target refuses and names them in the log.
 - **Save profile** keeps a setup to run again, without passwords. PostgreSQL functions and rules aren't copied, so a trigger needs its function on the target.
 
+### Users and privileges
+
+Choose **Users** under a connected PostgreSQL, MySQL, MariaDB or MongoDB server, or in its menu.
+
+- Create, change and drop users and roles: password, host, limits and encryption on MySQL and MariaDB, role options and expiry on PostgreSQL, and roles per database on MongoDB. Dropping needs the exact name.
+- **Member of** and **Members** give roles to others. **Server privileges** (MySQL and MariaDB) and **Privileges** show what was given directly, per database, schema or table, and whether it can be given to others. PostgreSQL keeps these per database, so choose one above the list. Privileges on PostgreSQL functions and columns aren't shown.
+- **SQL preview** shows what will run, with the password hidden. PostgreSQL applies everything or nothing. The others can't, so if a step fails Brrr says how many worked and keeps the rest for another try.
+- An account that may not see other users, as on shared hosting, only sees itself.
+
 ### Table maintenance
 
 Open the table menu or search the command palette. These actions target PostgreSQL and MySQL base tables.
