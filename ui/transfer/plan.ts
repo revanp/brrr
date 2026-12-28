@@ -2,7 +2,7 @@ import type {TransferStep} from '../../shared/api'
 import {identifier} from '../schema'
 import {SELF,statements,writer,type Design,type Field,type Row} from '../tables/design'
 import {newView,saveView,type Definition} from '../views/design'
-import {convertDesign,isGenerated,requalify,type Engine} from './convert'
+import {convertDesign,isGenerated,mentions,requalify,type Engine} from './convert'
 import {writeSqlite,type SqliteTable} from './sqlite'
 
 export interface Column {from:string;to:string;type:string;picked:boolean}
@@ -32,6 +32,8 @@ export interface Loaded {
  view?:Definition
  // What stopped it from being read.
  problem?:string
+ // Whether the server keeps its rows in parts.
+ partitioned?:boolean
  // MongoDB.
  options?:unknown
  indexes?:unknown[]
@@ -73,6 +75,9 @@ export function inOrder<T>(list:T[],name:(x:T)=>string,uses:(x:T)=>string[]):T[]
 }
 const parents=(d:Design)=>d.foreign.flatMap(f=>f.table&&f.table!==SELF?[(JSON.parse(f.table) as [string,string])[1]]:[])
 
+/** What is on the target now and gets replaced. Nothing goes that isn't made again. */
+export const replaced=({options:o,from,to,loaded}:Input)=>!o.drop||!o.create?[]:loaded.filter(l=>l.existing&&!l.problem&&(!/view/.test(l.item.kind)||from.engine===to.engine))
+
 /** Applies the choice of fields, and drops what can't exist without the ones left out. */
 function choose(d:Design,columns:Column[],note:(text:string)=>void):Design{
  const of=(f:Field)=>columns.find(c=>c.from===f.name),gone=d.fields.filter(f=>!of(f)?.picked),moved=d.fields.filter(f=>of(f)?.picked&&of(f)!.to!==f.name)
@@ -83,7 +88,12 @@ function choose(d:Design,columns:Column[],note:(text:string)=>void):Design{
  if(!ok)lost++
  return ok
  })
- const out:Design={...d,fields:d.fields.filter(f=>!ids.has(f.id)).map(f=>({...f,name:of(f)!.to.trim()})),
+ const worked=(f:Field):Field=>{
+ if(!isGenerated(f)||!mentions(f.locked!,names))return f
+ note(f.name+' is worked out from a field that is left out or renamed, so it becomes an ordinary column with the values it has now.')
+ return {...f,type:f.locked!.replace(/(?: (?:CHARACTER SET|COLLATE) \w+)* GENERATED ALWAYS AS.*$/is,''),locked:undefined}
+ }
+ const out:Design={...d,fields:d.fields.filter(f=>!ids.has(f.id)).map(f=>({...worked(f),name:of(f)!.to.trim()})),
  indexes:keep(d.indexes),uniques:keep(d.uniques),checks:keep(d.checks),excludes:keep(d.excludes),triggers:keep(d.triggers),
  foreign:keep(d.foreign)}
  if(gone.some(f=>f.key))out.fields=out.fields.map(f=>({...f,key:false,auto:false}))
@@ -92,10 +102,8 @@ function choose(d:Design,columns:Column[],note:(text:string)=>void):Design{
 }
 
 function sqlPlan(input:Input):Plan{
- const {from,to,file,options:o,there}=input,source=from.engine as Engine,target=to.engine as Engine
+ const {from,to,file,options:o,there,loaded}=input,source=from.engine as Engine,target=to.engine as Engine
  const same=source===target,mysql=target==='mysql',lite=target==='sqlite'
- // Other letters for every name means that fields nobody looked at are renamed too.
- const loaded=!o.names?input.loaded:input.loaded.map(l=>l.table&&!l.item.columns?{...l,item:{...l.item,columns:l.table.fields.map(f=>({from:f.name,to:cased(f.name,o),type:'',picked:true}))}}:l)
  const steps:Planned[]=[],notes:Plan['notes']=[]
  const quote=(name:string)=>lite?'"'+name.replaceAll('"','""')+'"':identifier(target as Sql,name)
  const place=lite?'':mysql?to.database:to.schema
@@ -119,14 +127,18 @@ function sqlPlan(input:Input):Plan{
  let d:Design={...l.table!,fields:l.table!.fields.map(f=>f.sequences&&/^nextval\(/i.test(f.value.trim())?{...f,auto:true,value:'',sequences:undefined}:f)}
  // What SQLite wrote down for itself is exact, as long as nothing but the table's name changes.
  const refers=(d.foreign.map(f=>f.table===SELF?item.name:(JSON.parse(f.table) as [string,string])[1])).map(n=>tables.find(x=>x.item.name.toLowerCase()===n.toLowerCase())?.item)
- const exact=same&&lite&&fresh&&!item.columns?.some(c=>!c.picked||c.to!==c.from||c.type.trim())&&(o.foreign||!d.foreign.length)&&refers.every(i=>i&&i.target.trim()===i.name)
+ const exact=same&&lite&&fresh&&!item.columns?.some(c=>!c.picked||c.to!==c.from||c.type.trim())&&(o.foreign||!d.foreign.length)&&refers.every(i=>i&&i.target.trim()===i.name&&!i.columns?.some(c=>!c.picked||c.to!==c.from))
  ?name===item.name?l.sqlite!.sql:l.sqlite!.sql.replace(/^(CREATE TABLE )(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|'(?:[^']|'')*'|[^\s(]+)/i,(_,head:string)=>head+quote(name)):undefined
  const verbatim=exact&&name===item.name?l.sqlite:undefined
+ if(l.partitioned&&fresh&&o.create)note('It’s split into partitions. The copy keeps every row in one table.')
  if(item.columns)d=choose(d,item.columns,note)
  if(!same||lite&&!exact)d=convertDesign(d,source,target,note)
  else if(!lite){
- const {was}=d
- d={...d,options:mysql?{...(o.engine&&{engine:/^aria$/i.test(was?.options.engine??'')?'InnoDB':was?.options.engine,charset:was?.options.charset,collation:was?.options.collation,format:was?.options.format}),...(o.counters&&{start:was?.options.start})}:{storage:was?.options.storage,fill:was?.options.fill},
+ const {was}=d,engine=was?.options.engine
+ // These can't take back a batch that fails, so the engine refuses to fill them.
+ const unsafe=mysql&&o.records&&o.engine&&/^(?:aria|myisam|mrg_myisam|memory|archive|csv|blackhole|federated)$/i.test(engine??'')
+ if(unsafe&&fresh&&o.create)note('The copy uses InnoDB instead of '+engine+', which can’t undo a failed batch.')
+ d={...d,options:mysql?{...(o.engine&&{engine:unsafe?'InnoDB':engine,charset:was?.options.charset,collation:was?.options.collation,format:unsafe?undefined:was?.options.format}),...(o.counters&&{start:was?.options.start})}:{storage:was?.options.storage,fill:was?.options.fill},
  triggers:d.triggers.map(t=>({...t,definer:undefined}))}
  if(!mysql){
  const move=(sql:string)=>requalify(sql,from.schema,to.schema,'"')
@@ -134,6 +146,12 @@ function sqlPlan(input:Input):Plan{
  if(/nextval\(/i.test(f.value)){note('The default of '+f.name+' uses a sequence of its own, so it isn’t copied.');return {...f,value:''}}
  return {...f,type:move(f.type),...(f.locked&&{locked:move(f.locked)}),value:move(f.value)}
  })
+ const moved=<T extends Row>(row:T):T=>({...row,...(row.raw&&{raw:move(row.raw)})})
+ d.checks=d.checks.map(c=>({...moved(c),expression:move(c.expression)}))
+ d.excludes=d.excludes.map(x=>({...moved(x),elements:move(x.elements),where:move(x.where)}))
+ d.uniques=d.uniques.map(moved)
+ d.indexes=d.indexes.map(x=>({...x,where:move(x.where)}))
+ d.triggers=d.triggers.map(t=>({...t,when:move(t.when)}))
  if(d.rules.length)note('Rules aren’t copied.')
  }
  // MySQL writes keys on part of a column the way it writes indexes.
@@ -148,24 +166,42 @@ function sqlPlan(input:Input):Plan{
  // Keys can only point to a table that will be there.
  const kept=d.foreign.flatMap(f=>{
  if(f.raw)return same&&!mysql?[f]:[]
- if(!f.table||f.table===SELF)return [f]
- const [schema,old]=JSON.parse(f.table) as [string,string],other=tables.find(x=>x.item.name===old||source==='sqlite'&&x.item.name.toLowerCase()===old.toLowerCase())
+ if(!f.table||f.table===SELF)return f.target.every(id=>d.fields.some(x=>x.id===id))?[f]:[]
+ const alike=(a:string,b:string)=>a===b||source==='sqlite'&&a.toLowerCase()===b.toLowerCase()
+ const [schema,old]=JSON.parse(f.table) as [string,string],other=tables.find(x=>alike(x.item.name,old))
  if(source==='postgres'&&schema!==from.schema||!other&&!there.includes(old))return []
  // SQLite can leave out the columns, which then are the other table’s key.
- const keys=other?.table?.fields.filter(x=>x.key)??[],columns=f.target.map((n,i)=>n||keys[i]?.name).map(n=>other?.item.columns?.find(c=>c.from===n)?.to.trim()??n)
- return columns.every(Boolean)?[{...f,table:JSON.stringify([to.schema||'public',other?.item.target.trim()??old]),target:columns}]:[]
+ const keys=other?.table?.fields.filter(x=>x.key)??[],columns=f.target.map((n,i)=>n||keys[i]?.name).map(n=>{
+ const choice=n&&other?.item.columns?.find(c=>alike(c.from,n))
+ return !choice?n:choice.picked?choice.to.trim():undefined
  })
- if(kept.length<d.foreign.length&&o.foreign&&fresh&&o.create)note('A foreign key points to a table that isn’t copied, so it’s left out.')
+ return columns.every(Boolean)?[{...f,table:JSON.stringify([to.schema||'public',other?.item.target.trim()??old]),target:columns as string[]}]:[]
+ })
+ if(kept.length<d.foreign.length&&o.foreign&&fresh&&o.create)note('A foreign key points to a table or field that isn’t copied, so it’s left out.')
  d.foreign=kept
  return {l,d,name,fresh,exact,verbatim,note}
  })
  const ordered=inOrder(ready,r=>r.name,r=>parents(r.d))
+ const readable=views.filter(l=>l.view),body=(l:Loaded)=>l.view!.body
+ const inLine=inOrder(readable,l=>l.item.name,l=>readable.filter(x=>x!==l&&body(l).includes(x.item.name)).map(x=>x.item.name))
+
+ // Outside MySQL, indexes and unique keys share one set of names with the tables.
+ const taken=new Set([...there,...loaded.map(l=>l.item.target.trim())])
+ function free(table:string,name:string){
+ let label=same||name.startsWith(table)?name:table+'_'+name
+ while(new TextEncoder().encode(label).length>60)label=label.slice(0,-1)
+ for(let n=2;taken.has(label);n++)label=label.replace(/_\d+$/,'')+'_'+n
+ taken.add(label)
+ return label
+ }
+ if(target==='postgres'&&!same)for(const {d,name,fresh} of ordered)if(fresh)d.uniques=d.uniques.map(u=>u.name?{...u,name:free(name,u.name)}:u)
 
  // Dropped together, because tables that refer to each other can't go one by one.
  let gone:number|undefined
  if(o.drop){
  const old=(l:Loaded)=>file||!!l.existing,exists=file?'IF EXISTS ':''
- const drops=views.filter(l=>l.view&&old(l)).map(l=>'DROP '+l.item.kind.toUpperCase()+' '+exists+named(l.item.target.trim())+';')
+ // Views before the ones they read from, and only when they come back.
+ const drops=(same?inLine:[]).filter(old).toReversed().map(l=>'DROP '+l.item.kind.toUpperCase()+' '+exists+named(l.item.target.trim())+';')
  const names=ordered.filter(r=>old(r.l)).map(r=>named(r.name)).toReversed()
  if(names.length)drops.push(...lite?names.map(n=>'DROP TABLE '+exists+n+';'):['DROP TABLE '+exists+names.join(', ')+';'])
  if(drops.length)gone=add('','Drop what is there',lite&&!file?lines(['BEGIN;',...drops,'COMMIT;']):lines(drops))
@@ -179,7 +215,7 @@ function sqlPlan(input:Input):Plan{
  made.set(name,add(l.item.name,'Create table',mysql?known(sql):sql,[gone,...kinds]))
  }
  const filled=new Map<string,number|undefined>()
- for(const {l,d,name,fresh,exact,note} of ordered){
+ for(const {l,d,name,fresh,note} of ordered){
  const needs=[made.get(name),gone].filter(n=>n!==undefined),{item}=l
  if(!o.records)continue
  const picked=l.table!.fields.flatMap(f=>{
@@ -189,7 +225,7 @@ function sqlPlan(input:Input):Plan{
  return [{f,to}]
  })
  let columns
- if(fresh)columns=picked.filter(({f})=>!isGenerated(f)||!same||lite&&!exact).map(({f,to})=>({from:f.name,to,type:d.fields.find(x=>x.name===to)?.type??''}))
+ if(fresh)columns=picked.flatMap(({f,to})=>{const made=d.fields.find(x=>x.name===to);return made&&isGenerated(made)?[]:[{from:f.name,to,type:made?.type??''}]})
  else{
  const match=(name:string)=>l.existing!.find(e=>e.name===name)??l.existing!.find(e=>e.name.toLowerCase()===name.toLowerCase())
  const missing=picked.filter(({to})=>!match(to)).map(({f})=>f.name)
@@ -207,7 +243,6 @@ function sqlPlan(input:Input):Plan{
  }
  }
  // After the rows, because filling a table without indexes is faster.
- const taken=new Set<string>()
  if(o.create&&o.indexes&&!mysql)for(const {l,d,name,fresh,verbatim,note} of ordered)if(fresh){
  if(verbatim){for(const sql of verbatim.indexes)add(l.item.name,'Create index',sql+';',[made.get(name)]);continue}
  d.indexes.forEach((x,i)=>{
@@ -218,11 +253,7 @@ function sqlPlan(input:Input):Plan{
  if(l.item.target!==l.item.name&&lite)return note('The index '+x.name+' isn’t copied.')
  sql=lite?x.raw+';':requalify(x.raw,from.schema,to.schema,'"').replace(/ ON (?:ONLY )?(?:"(?:[^"]|"")+"|[\w$]+)\.(?:"(?:[^"]|"")+"|[\w$]+) USING /,' ON '+table+' USING ')+';'
  }else{
- // Here an index name can only be used once, where MySQL allows it once per table.
- let label=same?x.name:x.name.startsWith(name)?x.name:name+'_'+x.name
- while(new TextEncoder().encode(label).length>60)label=label.slice(0,-1)
- for(let n=2;taken.has(label);n++)label=label.replace(/_\d+$/,'')+'_'+n
- taken.add(label)
+ const label=free(name,x.name)
  const w=writer('postgres',db,d,{schema:d.schema,name})
  sql=lite?w.index({...x,name:label,method:'',where:''},i,table).replace(' ON '+table,' ON '+quote(name)):w.index({...x,name:label},i,table)
  }
@@ -251,9 +282,7 @@ function sqlPlan(input:Input):Plan{
  })
  }
 
- const body=(l:Loaded)=>l.view!.body
- const readable=views.filter(l=>l.view)
- for(const l of inOrder(readable,l=>l.item.name,l=>readable.filter(x=>x!==l&&body(l).includes(x.item.name)).map(x=>x.item.name))){
+ for(const l of inLine){
  const {item}=l,note=(message:string)=>{notes.push({object:item.name,text:message})}
  if(!same){note('Views are written for one kind of database, so this one isn’t copied.');continue}
  if(!o.create)continue
@@ -287,7 +316,7 @@ function mongoPlan({options:o,loaded}:Input):Plan{
  if(!fresh)notes.push({object:item.name,text:'It’s already there, so it stays as it is.'})
  else if(o.create){
  const {view:v,body}=l.view!,source=loaded.find(x=>x.item.name===v.source)?.item.target.trim()??v.source
- const {text:command}=saveView('mongo','',{view:newView('',{name,source}),body})
+ const {text:command}=saveView('mongo','',{view:newView('',{name,source,...(v.collation&&{collation:v.collation})}),body})
  steps.push({kind:'run',object:item.name,label:'Create view',text:command,sql:command,needs:gone===undefined?[]:[gone]})
  }
  continue
@@ -313,6 +342,7 @@ export function planTransfer(input:Input):Plan{
  if(names&&new Set(names).size<names.length)throw Error('Two fields of '+item.name+' have the same name.')
  }
  // Names follow the option, unless someone typed their own.
- const loaded=input.options.names&&input.from.engine!=='mongo'?input.loaded.map(l=>l.item.columns||!l.table?l:{...l,item:{...l.item,columns:l.table.fields.map(f=>({from:f.name,to:cased(f.name,input.options),type:'',picked:true}))}}):input.loaded
- return input.from.engine==='mongo'?mongoPlan({...input,loaded}):sqlPlan({...input,loaded})
+ const options={...input.options,drop:input.options.drop&&input.options.create}
+ const loaded=options.names&&input.from.engine!=='mongo'?input.loaded.map(l=>l.item.columns||!l.table?l:{...l,item:{...l.item,columns:l.table.fields.map(f=>({from:f.name,to:cased(f.name,options),type:'',picked:true}))}}):input.loaded
+ return input.from.engine==='mongo'?mongoPlan({...input,options,loaded}):sqlPlan({...input,options,loaded})
 }

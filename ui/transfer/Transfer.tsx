@@ -73,12 +73,12 @@ const Panel=observer(function Panel({w}:{w:Wizard}){
  const same=!!w.from.p&&w.target===(w.from.p.driver==='csv'?'sqlite':w.from.p.driver)
  return <div className="transfer-options"><section><h3>Objects</h3>
  {check('create',w.mongo?'Create collections and views':'Create tables and views','What is already on the target stays as it is.')}
- {check('drop','Drop what is there first','Deletes objects with the same name on the target, with all their rows.')}
+ {check('drop','Drop what is there first','Deletes objects with the same name on the target, with all their rows.',!o.create)}
  {check('indexes','Include indexes',undefined,!o.create)}
  {!w.mongo&&<>{check('foreign','Include foreign keys',undefined,!o.create)}
  {check('triggers','Include triggers',same?undefined:'Only between databases of one kind.',!o.create||!same)}
  {same&&w.target==='mysql'&&<>{check('engine','Keep the engine and character set',undefined,!o.create)}{check('counters','Keep the next automatic number',undefined,!o.create)}</>}
- <label>Names on the target<select name="names" value={o.names} onChange={e=>w.set({names:e.target.value as Options['names']})}><option value="">As they are</option><option value="lower">All lower case</option><option value="upper">All upper case</option></select></label></>}
+ <label>Names on the target<select name="names" value={o.names} disabled={w.busy} onChange={e=>w.set({names:e.target.value as Options['names']})}><option value="">As they are</option><option value="lower">All lower case</option><option value="upper">All upper case</option></select></label></>}
  </section><section><h3>Records</h3>
  {check('records',w.mongo?'Copy documents':'Copy rows')}
  {!w.mongo&&check('whole','Copy each table completely or not at all','A table that fails gets none of the new rows.',!o.records)}
@@ -115,12 +115,12 @@ const Review=observer(function Review({w}:{w:Wizard}){
  const {plan,input}=w
  if(!plan||!input)return null
  if('problem' in plan)return <p>{plan.problem}</p>
- const {options:o}=w,general=plan.notes.filter(n=>!n.object)
+ const general=plan.notes.filter(n=>!n.object)
  const what=(name:string)=>{
  const l=input.loaded.find(x=>x.item.name===name)!,steps=plan.steps.filter(s=>s.object===name)
  if(!steps.length)return 'Skipped'
  const rows=steps.some(s=>s.kind==='copy'),made=steps.some(s=>/^Create (?:table|view|materialized view|collection)/.test(s.label))
- if(l.existing&&o.drop&&!l.problem)return 'Replaces what is there'
+ if(w.dropped.includes(l.item.target.trim()))return 'Replaces what is there'
  if(made)return rows?'New, with its '+(w.mongo?'documents':'rows'):'New'+(l.item.kind==='table'?', without rows':'')
  return rows?'Adds '+(w.mongo?'documents':'rows')+' to what is there':'Skipped'
  }
@@ -160,7 +160,7 @@ const Transfer=observer(function Transfer({w}:{w:Wizard}){
  return <Dialog id="transfer-dialog" title="Data transfer" kind="transfer" busy={w.running||busy} close={close}><div className="dialog-form">
  <div className="transfer-head"><span>{side('from')}</span><Icon name="database"/><Icon name="chevron"/><Icon name={w.file?'file':'database'}/><span>{w.file?engines[w.format].name+' file':side('to')}</span></div>
  <div className="form-body">{body}</div>
- <div id="form-feedback" data-tone={w.error||w.clash?'err':'busy'} role="status">{(page==='run'&&w.log.some(l=>l.endsWith(w.error))?'':w.error)||(w.clash?'The source and the target are the same. Choose another target.':busy&&page==='objects'?'Reading '+w.read+' of '+count(w.picked.length,'object')+'…':'')}</div>
+ <div id="form-feedback" data-tone={w.error||w.clash?'err':'busy'} role="status">{(page==='run'&&w.log.some(l=>l.endsWith(w.error))?'':w.error)||(w.clash?'The source and the target are the same. Choose another target.':busy&&page!=='ends'?'Reading '+w.read+' of '+count(w.picked.length,'object')+'…':'')}</div>
  <div className="dialog-actions">{page!=='run'&&<>{button('save','Save profile',!w.ready||page==='ends')}{button('load','Load profile')}{button('options','Options')}</>}<span className="aside"/>
  {page==='run'?w.outcome?<><button type="button" className="button" id="transfer-back" onClick={w.back}>Back</button><button type="button" className="button primary" id="transfer-close" onClick={close}>Close</button></>:<button type="button" className="button" id="transfer-stop" disabled={w.stopping} onClick={()=>void w.stop()}>{w.stopping?'Stopping…':'Stop'}</button>
  :<>{(page!=='ends'||panel)&&<button type="button" className="button" id="transfer-back" disabled={busy} onClick={w.back}>Back</button>}

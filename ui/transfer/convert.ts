@@ -22,6 +22,8 @@ function parse(from:Engine,type:string):Kind{
 }
 const sized=(name:string,args:string)=>args?name+'('+args+')':name
 const digits=(args:string)=>Number(args.split(',')[0]||0)
+// MySQL indexes up to 3072 bytes, and a letter can take four of them.
+const INDEXED=768
 /** The closest type of another engine. A `key` needs one MySQL can index. */
 export function convertType(from:Engine,to:Engine,type:string,key=false):string{
  if(from===to)return type
@@ -60,8 +62,8 @@ export function convertType(from:Engine,to:Engine,type:string,key=false):string{
  case 'double':return 'double'
  case 'bool':return 'tinyint(1)'
  case 'bit':return size<=64?'bit('+(size||1)+')':'varchar('+size+')'
- case 'char':return size&&size<256?'char('+size+')':'varchar('+(size||255)+')'
- case 'varchar':return size&&size<=16000?'varchar('+size+')':key?'varchar(255)':'longtext'
+ case 'char':return size&&size<256?'char('+size+')':'varchar('+Math.min(size||255,key?INDEXED:16000)+')'
+ case 'varchar':return size&&(key||size<=16000)?'varchar('+Math.min(size,key?INDEXED:size)+')':key?'varchar(255)':'longtext'
  case 'blob':return key?'varbinary(255)':'longblob'
  case 'date':return 'date'
  // PostgreSQL keeps six decimals unless told otherwise.
@@ -115,11 +117,16 @@ export function convertDefault(from:Engine,to:Engine,value:string,type:string):s
 export function requalify(sql:string,from:string,to:string,mark:'"'|'`'){
  const quote=(name:string)=>mark+name.replaceAll(mark,mark+mark)+mark
  const names=[quote(from),...(/^[a-z_][\w$]*$/.test(from)?[from]:[])]
- return sql.replace(/'(?:[^'\\]|''|\\.)*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|--[^\n]*|\/\*.*?\*\/|[\w$]+/gs,(token,at:number)=>names.includes(token)&&sql[at+token.length]==='.'&&sql[at-1]!=='.'?quote(to):token)
+ // A backslash only escapes something in MySQL, and in the texts PostgreSQL starts with an E.
+ const pieces=mark==='`'?/'(?:[^'\\]|''|\\.)*'|"(?:[^"\\]|""|\\.)*"|`(?:[^`]|``)*`|--[^\n]*|\/\*.*?\*\/|[\w$]+/gs:/e'(?:[^'\\]|''|\\.)*'|'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*.*?\*\/|[\w$]+/gis
+ return sql.replace(pieces,(token,at:number)=>names.includes(token)&&sql[at+token.length]==='.'&&sql[at-1]!=='.'?quote(to):token)
 }
 
 /** Whether the server works this field out itself, so nothing can be copied into it. */
 export const isGenerated=(f:Field)=>!!f.locked&&/GENERATED ALWAYS AS/i.test(f.locked)
+
+/** Whether an expression uses one of these fields. */
+export const mentions=(sql:string,names:Set<string>)=>[...sql.matchAll(/'(?:[^'\\]|''|\\.)*'|"((?:[^"]|"")*)"|`((?:[^`]|``)*)`|[\p{L}\p{N}_$]+/gu)].some(([all,double,tick])=>names.has(double?.replaceAll('""','"')??tick?.replaceAll('``','`')??all))
 
 /** Rewrites a table for another engine. `note` hears about everything that doesn't come along. */
 export function convertDesign(d:Design,from:Engine,to:Engine,note:(text:string)=>void):Design{
@@ -133,20 +140,28 @@ export function convertDesign(d:Design,from:Engine,to:Engine,note:(text:string)=
  if(kept===undefined)lost.push(f.name)
  value=kept??''
  }
+ if(to==='mysql'&&type==='varchar('+INDEXED+')'&&keyed.has(f.id)&&digits(parse(from,f.type).args)>INDEXED)note(f.name+' becomes '+type+', because MySQL can’t index longer text. Longer values are refused.')
  if(isGenerated(f))note(f.name+' becomes an ordinary column with the values it has now.')
  if(f.keep&&/ON UPDATE/i.test(f.keep))note(f.name+' no longer updates itself.')
  return {id:f.id,name:f.name,type,required:f.required,key:f.key,auto:f.auto,value,comment:f.comment}
  })
  if(lost.length)note('The default of '+lost.join(', ')+' isn’t copied.')
  const count=(rows:unknown[],one:string,many:string)=>{if(rows.length)note(rows.length===1?'One '+one+' isn’t copied.':rows.length+' '+many+' aren’t copied.')}
- const plain=d.indexes.filter(x=>!x.raw&&!x.where.trim()&&!/FULLTEXT|SPATIAL/.test(x.kind)&&x.columns.length&&/^(?:|btree|hash)$/i.test(x.method))
- const uniques=d.uniques.filter(x=>!x.raw),foreign=d.foreign.filter(x=>!x.raw)
+ const at=(id:string)=>fields.find(f=>f.id===id)!
+ const bytes=(id:string)=>{const m=/^(?:var)?(char|binary)\((\d+)\)/i.exec(at(id).type);return m?Number(m[2])*(m[1]==='char'?4:1):8}
+ const wide=(x:{columns:string[]})=>to==='mysql'&&x.columns.reduce((n,id)=>n+bytes(id),0)>INDEXED*4
+ let plain=d.indexes.filter(x=>!x.raw&&!x.where.trim()&&!/FULLTEXT|SPATIAL/.test(x.kind)&&x.columns.length&&/^(?:|btree|hash)$/i.test(x.method))
+ let uniques=d.uniques.filter(x=>!x.raw)
+ const foreign=d.foreign.filter(x=>!x.raw)
  count([...d.indexes.filter(x=>!plain.includes(x)),...d.uniques.filter(x=>x.raw)],'special index','special indexes')
  count(d.foreign.filter(x=>x.raw),'foreign key','foreign keys')
  count(d.checks,'check','checks');count(d.excludes,'exclusion','exclusions');count(d.rules,'rule','rules');count(d.triggers,'trigger','triggers')
- const long=(id:string)=>/text|blob/i.test(fields.find(f=>f.id===id)!.type)
+ // Only the start of these fits in an index, which says nothing about whether the rest is unique.
+ for(const x of [...uniques,...plain.filter(x=>x.kind==='UNIQUE')])if(wide(x))note('The unique key '+(x.name||x.columns.map(id=>at(id).name).join(', '))+' isn’t copied, because it’s longer than MySQL can index.')
+ uniques=uniques.filter(x=>!wide(x));plain=plain.filter(x=>x.kind!=='UNIQUE'||!wide(x))
+ const long=(id:string)=>/text|blob/i.test(at(id).type)
  return {...d,fields,comment:to==='sqlite'?'':d.comment,checks:[],excludes:[],rules:[],triggers:[],options:to==='mysql'?{engine:'InnoDB',charset:'utf8mb4'}:{},
  uniques,foreign:foreign.map(x=>({...x,...(to==='mysql'&&x.onDelete==='SET DEFAULT'&&{onDelete:''}),...(to==='mysql'&&x.onUpdate==='SET DEFAULT'&&{onUpdate:''})})),
  // MySQL only indexes the start of long text.
- indexes:plain.map(x=>({...x,method:'',...(to==='mysql'&&x.columns.some(long)&&{raw:'('+x.columns.map(id=>'`'+fields.find(f=>f.id===id)!.name.replaceAll('`','``')+'`'+(long(id)?'(191)':'')).join(', ')+')'})}))}
+ indexes:plain.map(x=>({...x,method:'',...(to==='mysql'&&(x.columns.some(long)||wide(x))&&{raw:'('+x.columns.map(id=>'`'+at(id).name.replaceAll('`','``')+'`'+(long(id)||wide(x)&&bytes(id)>191*4?'(191)':'')).join(', ')+')'})}))}
 }

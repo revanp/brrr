@@ -35,6 +35,15 @@ export class Access{
  const {t}=this
  return (await get('query',{connection:t.profile.id,database:this.driver==='postgres'?t.database:'',query})).rows
  }
+ /** One run returns at most 500 rows, and a server can have more accounts. */
+ private async pages(query:string){
+ const out:unknown[][]=[]
+ for(;;){
+ const rows=await this.rows(query+' LIMIT 500 OFFSET '+out.length)
+ out.push(...rows)
+ if(rows.length<500)return out
+ }
+ }
  private async command(database:string,command:unknown){
  const {rows}=await get('command',{connection:this.t.profile.id,database,query:typeof command==='string'?command:JSON.stringify(command)})
  return JSON.parse(String(rows[0][0])) as Record<string,unknown>
@@ -52,7 +61,8 @@ export class Access{
  this.server=base;this.me=found.me;this.all=found.roles.map(fromPostgres)
  }else if(this.driver==='mongo'){
  const found=await this.command('admin',{usersInfo:{forAllDBs:true}}) as {users:{user:string;db:string;roles:Role[]}[]}
- this.server=base
+ const {authInfo}=await this.command('admin',{connectionStatus:1}) as {authInfo?:{authenticatedUsers?:{user:string;db:string}[]}},[me]=authInfo?.authenticatedUsers??[]
+ this.server=base;this.me=me?label({name:me.user,host:me.db},'mongo'):''
  this.all=found.users.map(u=>({...newAccount('mongo'),name:u.user,host:u.db,roles:u.roles.map(({role,db})=>({role,db}))}))
  }else{
  const [[version,mode,me]]=await this.rows('SELECT VERSION(),@@sql_mode,CURRENT_USER()'),maria=/mariadb/i.test(String(version))
@@ -61,7 +71,7 @@ export class Access{
  this.me=String(me)
  const at=this.me.lastIndexOf('@')
  let rows:unknown[][]
- try{rows=await this.rows('SELECT User,Host,'+(maria?"is_role='Y'":"account_locked='Y' AND password_expired='Y' AND authentication_string=''")+' FROM mysql.user ORDER BY 1,2')}
+ try{rows=await this.pages('SELECT User,Host,'+(maria?"is_role='Y'":"account_locked='Y' AND password_expired='Y' AND authentication_string=''")+' FROM mysql.user ORDER BY 1,2')}
  catch{this.limited=true;rows=[[this.me.slice(0,at),this.me.slice(at+1),0]]}
  this.all=rows.map(([name,host,role])=>({...newAccount('mysql'),name:String(name),host:String(host),role:yes(role),builtin:/^(?:mysql\.(?:sys|session|infoschema)|mariadb\.sys)$/.test(String(name))}))
  }
@@ -76,7 +86,7 @@ export class Access{
  const [settings,members]=await Promise.all([
  found.role?undefined:this.rows('SHOW CREATE USER '+(this.limited?'CURRENT_USER()':name)).then(r=>readMysqlSettings(String(r[0][0])),()=>undefined),
  // Servers before roles existed have none of these tables.
- found.role?this.rows(s.maria?"SELECT User,Host,Admin_option='Y' FROM mysql.roles_mapping WHERE Role="+text(at.name):"SELECT TO_USER,TO_HOST,WITH_ADMIN_OPTION='Y' FROM mysql.role_edges WHERE FROM_USER="+text(at.name)+' AND FROM_HOST='+text(at.host)).catch(()=>[]):[],
+ found.role?this.pages((s.maria?"SELECT User,Host,Admin_option='Y' FROM mysql.roles_mapping WHERE Role="+text(at.name):"SELECT TO_USER,TO_HOST,WITH_ADMIN_OPTION='Y' FROM mysql.role_edges WHERE FROM_USER="+text(at.name)+' AND FROM_HOST='+text(at.host))+' ORDER BY 1,2').catch(()=>[]):[],
  ])
  return copy({...found,...settings,...readMysqlGrants(s,lines.map(r=>String(r[0])),at),members:members.map(([n,h,admin])=>({name:String(n),host:String(h),admin:yes(admin)}))})
  }
@@ -88,7 +98,7 @@ export class Access{
  return this.busily(async()=>{
  const at=this.before
  await this.list()
- const next=at&&this.all.find(a=>a.name===at.name&&a.host===at.host)||this.all.find(a=>label(a,'mysql')===this.me||a.name===this.me)||this.all[0]
+ const next=at&&this.all.find(a=>a.name===at.name&&a.host===at.host)||this.all.find(a=>label(a,this.driver)===this.me||a.name===this.me)||this.all[0]
  if(next)this.show(await this.read(next))
  else this.start(false)
  })

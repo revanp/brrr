@@ -3,8 +3,8 @@ import type {Driver,Entity,SavedTransfer,TransferProgress} from '../../shared/ap
 import {api,get,message} from '../api'
 import {app,type Connection} from '../workspace/model'
 import {convertType,type Engine} from './convert'
-import {describe,engineOf,gather,kindOf,listObjects,type End,type Ready} from './load'
-import {cased,defaults,planTransfer,type Input,type Item,type Options,type Plan} from './plan'
+import {describe,engineOf,gather,kindOf,listSources,type End,type Ready} from './load'
+import {cased,defaults,planTransfer,replaced,type Input,type Item,type Options,type Plan} from './plan'
 
 export type Page='ends'|'objects'|'review'|'run'
 export type Which='from'|'to'
@@ -63,7 +63,7 @@ export class Wizard{
  if(!this.input)return
  try{return planTransfer({...this.input,options:this.options})}catch(e){return {problem:message(e)}}
  }
- get dropped(){return this.file||!this.options.drop?[]:this.input?.loaded.filter(l=>l.existing&&!l.problem).map(l=>l.item.target.trim())??[]}
+ get dropped(){return this.input?replaced({...this.input,options:this.options}).map(l=>l.item.target.trim()):[]}
  get steps(){return this.plan&&'steps' in this.plan?this.plan.steps:[]}
  get running(){return this.page==='run'&&!this.outcome}
 
@@ -115,7 +115,7 @@ export class Wizard{
  private rename(name:string){return this.mongo?name:cased(name,this.options)}
  private async list(only?:string[]){
  const {p,database,schema}=this.from,key=JSON.stringify([p!.id,database,schema])
- const found=await listObjects(this.from as Ready),before=this.listed===key?this.items:[]
+ const found=await listSources(this.from as Ready,only),before=this.listed===key?this.items:[]
  this.entities=found
  // Views only come along when they can work there.
  const views=this.target===engineOf(p!)
@@ -130,6 +130,8 @@ export class Wizard{
  if(before[n].name)i.target=rename(i.name)
  i.columns?.forEach((c,x)=>{if(before[n].fields?.[x])c.to=rename(c.from)})
  })
+ // Other names meet other tables on the target.
+ if(options.names!==undefined&&this.page==='review')void this.busily(()=>this.gather())
  }
  async columnsOf(item:Item){
  if(item.columns||this.mongo||item.kind!=='table')return
@@ -147,10 +149,13 @@ export class Wizard{
  this.panel=''
  if(this.page==='ends'){await this.list();this.page='objects';return}
  if(this.page!=='objects')return
- this.read=0;this.typed='';this.input=undefined
- this.input=await gather(this.from as Ready,this.to,this.file?this.format:undefined,this.picked.map(i=>({...i,columns:i.columns?.map(c=>({...c}))})),this.entities,{...this.options},n=>{this.read=n})
+ await this.gather()
  this.page='review'
  })
+ }
+ private async gather(){
+ this.read=0;this.typed='';this.input=undefined
+ this.input=await gather(this.from as Ready,this.to,this.file?this.format:undefined,this.picked.map(i=>({...i,columns:i.columns?.map(c=>({...c}))})),this.entities,{...this.options},n=>{this.read=n})
  }
  back(){
  this.error=''

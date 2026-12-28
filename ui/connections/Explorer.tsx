@@ -41,6 +41,8 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const kind=item.kind.toLowerCase()
  const system=systemDatabases[p.driver].includes(db)||mongo&&item.name.startsWith('system.')
  const drop:Action[]=system?[]:[['Drop '+noun(target),open('drop')[1],'x']]
+ // What the server shows about itself isn't a view anyone can change.
+ if(kind==='system view')return []
  if(isView(item)){
  const refresh:Action[]=kind==='materialized view'?[['Refresh data',()=>refreshView(p,db,item,false),'refresh'],['Refresh data without locking',()=>refreshView(p,db,item,true),'refresh']]:[]
  // MongoDB and SQLite have no command to rename a view.
@@ -137,7 +139,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  return <div key={key}><MenuRow label={name} actions={create?[create]:[]}><Row label={name} open={unfolded(key)} glyph="folder" onClick={()=>toggle(key)}/></MenuRow>
  <Collapse open={unfolded(key)}>{!objects.length&&<div className="tree-note">Nothing here yet.{create&&<button onClick={()=>invoke(create[1])}>{create[0]}</button>}</div>}{rows(objects,name)}</Collapse></div>
  }
- const viewFolder=(schema:string)=>folder('Views',views.filter(o=>o.kind.toLowerCase()==='view'&&(!pg||o.schema===schema)),['Create view',()=>app.designView(p,db,schema)],schema+'/views')
+ const viewFolder=(schema:string)=>folder('Views',views.filter(o=>!pg||o.schema===schema&&o.kind.toLowerCase()==='view'),['Create view',()=>app.designView(p,db,schema)],schema+'/views')
  function schemaFolder(name:string){
  const tables=plain.filter(o=>o.schema===name),materialized=views.filter(o=>o.schema===name&&o.kind.toLowerCase()==='materialized view')
  return <div key={name}><MenuRow label={name} actions={[['Create table',()=>app.design(p,db,name)],['Create view',()=>app.designView(p,db,name)],['Create materialized view',()=>app.designView(p,db,name,true)],['Transfer data',()=>openTransfer(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]}><Row label={name} open={unfolded(name)} glyph="folder" selected={selected&&!browsing&&place.schema===name} onClick={()=>{
