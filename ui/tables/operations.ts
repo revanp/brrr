@@ -1,8 +1,7 @@
 import type {Edit,Entity} from '../../shared/api'
 import {api,get,message} from '../api'
-import {isLocal} from '../engines'
 import {schemaStatement,type Change} from '../schema'
-import {app,same,type Connection,type Tab} from '../workspace/model'
+import {app,isView,same,type Connection,type Tab} from '../workspace/model'
 
 export interface Target{p:Connection;db:string;item?:Entity;schema:string}
 export type Operation=Change|{kind:'alias';name:string}|{kind:'import';name:string;edits:Edit[]}
@@ -21,7 +20,7 @@ const reach=(kind:Operation['kind']):Reach=>kind==='dropDatabase'||kind==='renam
 export function guard({p,db,item,schema}:Target,over:Reach='table',except?:Tab){
  const tabs=app.tabs.filter(t=>t!==except&&t.profile===p&&t.database===db&&(over==='database'||(over==='schema'?(t.design??t.object)?.schema===schema:item&&same(t.object,item))))
  // Designers of a renamed schema close, so their changes count as pending too.
- if(tabs.some(t=>t.loading||t.draft||over==='schema'&&t.unsaved))throw Error('Finish pending edits and queries on this '+over+' first.')
+ if(tabs.some(t=>t.loading||t.draft||(over==='schema'||t.designer==='view')&&t.unsaved))throw Error('Finish pending edits and queries on this '+(over==='table'&&isView(item)?'view':over)+' first.')
  return tabs
 }
 export function plan(target:Target,change:Operation,alias?:string):Plan{
@@ -42,8 +41,9 @@ export function plan(target:Target,change:Operation,alias?:string):Plan{
  const command=item?{renameCollection:db+'.'+item.name,to:db+'.'+name,dropTarget:false}:{create:collection}
  return {change,command:JSON.stringify(command,null,2)}
  }
- if(isLocal(p.driver))throw Error('Brrr can’t change tables here yet. Use a query instead.')
- const sql=schemaStatement(p.driver,db,{schema,original:item?.name,...change})
+ const {driver}=p
+ if(driver==='csv'||driver==='sqlite'&&!(kind==='drop'&&change.view))throw Error('Brrr can’t change tables here yet. Use a query instead.')
+ const sql=schemaStatement(driver,db,{schema,original:item?.name,...change})
  return {change,sql,alias}
 }
 export async function apply(target:Target,review:Plan){
@@ -100,6 +100,8 @@ export async function apply(target:Target,review:Plan){
  if(!updated)throw Error('Object missing from explorer')
  if(change.kind==='duplicate'||change.kind==='create'){app.filter='';app.open(p,db,updated);return}
  if(kind==='truncate')app.toast(item!.name+' is empty now.')
+ // A view's designer would keep saving under the old name.
+ if(kind==='rename')app.remove(related.filter(t=>t.designer))
  for(const t of related){
  if(t.designer)continue
  t.object=updated;t.structure=undefined;t.mode='results'

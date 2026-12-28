@@ -44,7 +44,7 @@ On first launch, Brrr welcomes you, lets you pick a theme, then asks what to con
 - **Run** executes the selection or the whole editor. A run with several statements shows each result in its own tab, and single queries show column types under the names. Each result holds up to 500 rows. **Stop** (**⌘ .** or **Ctrl .**) ends a running query on the server, and closing its tab does too. PostgreSQL undoes everything in that run unless it committed in between; on MySQL and SQLite, statements that already finished keep their changes. A MongoDB command can't be stopped, so Brrr only stops waiting for it.
 - A table opens with 50 rows; choose 5 to 1,000 per page below the grid. Click a column header to sort the whole table ascending, then descending, then back to primary key order. **Filter** adds conditions that the server applies to the whole table when you press Enter or **Apply**.
 - Select a table in Explorer and double-click a cell to stage an edit. Use **Set NULL** and **Delete row** in the toolbar, or right-click a cell. **Review changes** shows the original and proposed values. Confirm to apply them. SQL updates and deletes require a primary key, and MySQL edits require InnoDB. If the primary key and original edited values fail to match exactly one row, Brrr rolls back the batch. A delete compares every value in the row that Brrr can show.
-- Open the inspector in the top right to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it. **Edit document** loads the latest version and saves only if nobody changed the document in the meantime.
+- Choose **Inspector** above the results to see fields or JSON. MongoDB document actions prepare a command in a new tab. Review the command before running it. **Edit document** loads the latest version and saves only if nobody changed the document in the meantime.
 - Use **Compare** to save a checkpoint, rerun a query in the same tab, then compare loaded rows by a unique column. Open **Schema diagram** from the command palette to see tables and relationships in the selected schema.
 
 ## Manage connections and tables
@@ -61,8 +61,29 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 - **Edit database** sets a display name that only Brrr uses. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
 - **Create table** opens a designer in its own tab, with sections for fields, indexes, foreign keys, uniques, checks, triggers, options and a comment. PostgreSQL adds excludes and rules. **SQL preview** shows what will run. PostgreSQL creates everything in one transaction. MySQL can't, so if a trigger fails the table stays and only the triggers are retried.
 - **Edit table** opens the same designer for a table that already exists. **Save changes** shows the SQL first and runs only what differs. Anything you delete needs its exact name. PostgreSQL applies everything or nothing. MySQL does too for the table itself, then replaces triggers one by one and puts the old one back if its replacement is refused. Definitions the form can't express, such as an index on an expression, are shown as they are and can be renamed or removed. If someone else changed the table in the meantime, Brrr asks you to reload it. Renames leave existing query text unchanged.
-- **Edit view** opens a view's definition in a query tab. Change it and run it to save. PostgreSQL materialized views can't be replaced, so **Show definition** only shows theirs. **Drop view** requires the exact name.
+- **Create view** and **Edit view** open a designer in its own tab. Write the query under **Definition** and press **Preview** to see up to 50 rows before you save. **Advanced** holds the owner, check option, security options and comment on PostgreSQL, the column names, check option, algorithm, SQL security and definer on MySQL, and the column names on SQLite. On MongoDB, choose a collection and write the pipeline. **Rename view** works on PostgreSQL and MySQL. **Drop view** requires the exact name.
+- PostgreSQL **materialized views** can be created, edited, renamed, dropped and refreshed. PostgreSQL can't change what one runs, so saving a new query drops it and makes it again with its indexes, privileges, comments and owner, in one transaction and after you type its name. A refresh has the same 30-second limit as other operations.
 - MongoDB supports creating, renaming and dropping collections. **Drop collection** requires the exact name. The rename command requires permission on the admin database and will not replace an existing collection.
+
+### Data transfer
+
+**Transfer data** copies tables, views and collections from one connection to another, or into an SQL file. Open it from the title bar, the command palette, or the menu of a connection, database, schema or table.
+
+- Choose a **Source** and a **Target**, swap them if you need to, then pick the objects. Each table can get another name, leave out or rename fields, use other types and copy only the rows that match a condition.
+- PostgreSQL, MySQL, MariaDB and SQLite copy to each other, with types and simple defaults converted. CSV files can only be a source. MongoDB copies to MongoDB. Views, triggers and checks only come along between databases of one kind.
+- **Options** decide what is created. By default Brrr creates what is missing and adds rows to tables that already exist. **Drop what is there first** replaces only what is created again, and needs the exact name of the target. It never asks for a cascade.
+- The review lists what happens to each object, what won't be copied, and the SQL. While it runs you see the rows per step, a log, and **Stop**. A table that is stopped or fails gets none of the new rows, unless you turn that option off. Tables that had finished stay. MySQL targets need a transactional engine such as InnoDB, so copies of MyISAM and similar tables use it. A partitioned PostgreSQL table is copied as one ordinary table.
+- **Continue after an error** leaves out rows the target refuses and names them in the log.
+- **Save profile** keeps a setup to run again, without passwords. PostgreSQL functions and rules aren't copied, so a trigger needs its function on the target.
+
+### Users and privileges
+
+Choose **Users** under a connected PostgreSQL, MySQL, MariaDB or MongoDB server, or in its menu.
+
+- Create, change and drop users and roles: password, host, limits and encryption on MySQL and MariaDB, role options and expiry on PostgreSQL, and roles per database on MongoDB. Dropping needs the exact name.
+- **Member of** and **Members** give roles to others. **Server privileges** (MySQL and MariaDB) and **Privileges** show what was given directly, per database, schema or table, and whether it can be given to others. PostgreSQL keeps these per database, so choose one above the list. Privileges on PostgreSQL functions and columns aren't shown.
+- **SQL preview** shows what will run, with the password hidden. PostgreSQL applies everything or nothing. The others can't, so if a step fails Brrr says how many worked and keeps the rest for another try.
+- An account that may not see other users, as on shared hosting, only sees itself.
 
 ### Table maintenance
 
@@ -90,7 +111,7 @@ Click **Test connection**, then **Save & connect**. Click a database in the expl
 
 ### SQLite and CSV files
 
-- **SQLite** — Choose a database file that already exists. You can browse, query and edit rows as in the other SQL engines, and look at structure and view definitions. Change tables with SQL in the editor; the table designer doesn't cover SQLite yet.
+- **SQLite** — Choose a database file that already exists. You can browse, query and edit rows as in the other SQL engines, look at structure, and design views. Change tables with SQL in the editor; the table designer doesn't cover SQLite yet.
 - **CSV** — Choose one file, or a folder to get a table for every `.csv` and `.tsv` file in it. Brrr copies them into a temporary database when you connect, so SQL works on them, including `JOIN` between files. The connection is read-only and never changes your files. **Refresh** in the explorer loads files again after they change. Brrr detects the separator, the header row and numeric columns for each file, and you can set them under **How to read the files**. Codes such as `007` stay text, and empty fields become `NULL`. Files can be UTF-8 or Windows-1252. Loading has to finish within 25 seconds.
 
 ### Connection options

@@ -265,6 +265,21 @@ Dependensi mengalir satu arah. Driver database dan penyimpanan profil hanya bera
 
 ## 9. Peta jalan [Usulan]
 
+### Cakupan v0.5
+
+Disetujui pemilik produk pada 28 Desember 2026. Dikerjakan berurutan; User access bisa digeser ke rilis berikutnya bila perlu.
+
+**1. View.** Perancang view dengan Definition, Advanced, SQL preview, dan Preview 50 baris untuk PostgreSQL, MySQL, SQLite, dan MongoDB. View punya folder sendiri di explorer. Materialized view PostgreSQL bisa dibuat, diubah, dan di-refresh; mengubah query-nya berarti drop lalu create dalam satu transaksi, setelah pengguna mengetik namanya. View Builder visual tidak termasuk.
+
+**2. Transfer data antar koneksi.** Wizard mengikuti Data Transfer di Navicat Premium: pilih sumber dan target, pilih objek (nama target, kolom, `WHERE`), atur opsi, lalu progres per tabel dengan log dan Stop.
+
+- PostgreSQL, MySQL, dan SQLite saling silang; CSV hanya sebagai sumber; MongoDB hanya ke MongoDB.
+- Antar-engine, tipe kolom dikonversi, sedangkan trigger dan view dilewati dan dicatat di log.
+- Batas 30 detik berlaku per batch. Batas query biasa tidak berubah.
+- Drop target mati secara bawaan, tanpa `CASCADE`, dan meminta nama target diketik.
+
+**3. User access.** Pengelolaan pengguna dan hak akses di server database, seperti menu User di Navicat: MySQL, role PostgreSQL, dan pengguna MongoDB, dengan hak akses per database, schema, dan tabel. Tampilan sebaliknya, yaitu Privilege Manager per objek, belum dibuat. Kata sandi disamarkan di pratinjau dan tidak masuk riwayat atau log. SQLite dan CSV tidak punya pengguna.
+
 ### Cakupan v0.4
 
 Tema: nyaman dipakai tiap hari. Isinya seluruh Tahap 1 dan Tahap 2, termasuk koneksi SQLite dan CSV, dan semuanya sudah dikerjakan. Butir Tahap 3 tidak masuk v0.4.
@@ -319,7 +334,7 @@ Tema: nyaman dipakai tiap hari. Isinya seluruh Tahap 1 dan Tahap 2, termasuk kon
 
 Urutan dan rinciannya belum ditetapkan.
 
-- Pengelolaan pengguna dan hak akses.
+- Pengelolaan pengguna dan hak akses (masuk v0.5).
 - Backup dan restore.
 - Sinkronisasi struktur dan data antar-database.
 

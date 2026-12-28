@@ -36,6 +36,17 @@ export interface Operations {
  foreignKeys:Operations['indexes']
  diagram:Operation<Scope,Diagram>
 }
+export interface TransferPlace {connection:string;database:string;schema:string}
+/** `needs` lists earlier steps that have to succeed first. The engine ignores what it doesn't know. */
+export type TransferStep={needs:number[]}&(
+ /** `stored` marks views and triggers, which remember the MySQL mode they are made in. */
+ {kind:'run';text:string;stored?:boolean}|
+ {kind:'copy';from:string;to:string;columns:{from:string;to:string;type:string}[];filter:string})
+/** `lenient` goes on after a mistake. `whole` copies each table completely or not at all. */
+export interface Transfer {run:string;source:TransferPlace;target:TransferPlace;file?:{path:string;driver:Driver};steps:TransferStep[];lenient:boolean;whole:boolean}
+export interface TransferProgress {run:string;step:number;state:'running'|'note'|'done'|'failed'|'skipped';rows:number;refused:number;message?:string}
+/** A transfer the user saved to run again. */
+export interface SavedTransfer {name:string;plan:unknown}
 export type Op=keyof Operations
 export type Request<K extends Op=Op>={action:K}&Operations[K]['params']
 export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:string;needsURI?:boolean}
@@ -57,6 +68,15 @@ export interface Bridge{
  removeQuery(connection:string,query:SavedQuery):Promise<void>
  /** Keeps saved queries with a database that was renamed. */
  moveQueries(connection:string,from:string,to:string):Promise<void>
+ /** Copies between connections until it's done. False when it was stopped with "cancel". */
+ transfer(order:Transfer):Promise<boolean>
+ onTransferProgress(handler:(progress:TransferProgress)=>void):Promise<()=>void>
+ transfers():Promise<SavedTransfer[]>
+ /** False, without saving, when the name is taken and `replace` is off. */
+ saveTransfer(name:string,plan:unknown,replace:boolean):Promise<boolean>
+ removeTransfer(name:string):Promise<void>
+ /** Asks where to save a file, without writing it. */
+ pickTarget(name:string):Promise<string|undefined>
  export(csv:string):Promise<boolean>
  /** `destroy` closes without calling the `onClose` handler. */
  window(action:'minimize'|'maximize'|'close'|'destroy'):Promise<void>

@@ -133,7 +133,7 @@ export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
  if(!await leave([t]))return
@@ -141,25 +141,32 @@ export const Tabs=observer(function Tabs(){
  }}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })
-export const Editor=observer(function Editor({t}:{t:Tab}){
- const host=useRef<HTMLDivElement>(null),view=useRef<EditorView|null>(null),file=useRef<HTMLInputElement>(null)
- // A tab keeps its key bindings after this editor unmounts, so they pass the state in.
- function execute(s:EditorState){
- const {from,to}=s.selection.main
- void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
- }
+/** An editor for the tab's text, with completion. */
+export function useEditor(t:Tab,execute:(state:EditorState)=>void){
+ const host=useRef<HTMLDivElement>(null),view=useRef<EditorView|null>(null)
  useLayoutEffect(()=>{
  const v=new EditorView({parent:host.current!,state:t.state??editorState(t,execute)})
  view.current=v;updatePosition(t,v.state)
- if(!t.browser&&!t.text)v.focus()
+ if(!t.browser&&!t.text&&!t.designer)v.focus()
  // Table tabs hide the editor, so they don’t need to know every column.
  const {profile:p,database:db}=t,suggest=!t.mongo&&!t.browser
  const stops=suggest?[autorun(()=>{
  const items=p.objects.get(db)
  if(items)for(const schema of p.driver==='postgres'?schemasIn(t.content,items,t.object?.schema):[''])void p.loadFields(db,schema)
  }),reaction(()=>extensions(p.driver,{items:p.objects.get(db)??[],fields:new Map(p.fields.get(db))}),support=>v.dispatch({effects:dialect.reconfigure(support)}),{fireImmediately:true})]:[]
- return ()=>{stops.forEach(stop=>stop());t.state=v.state;v.destroy();view.current=null}
+ // Its text was replaced when the two differ, so what this editor holds is out of date.
+ return ()=>{stops.forEach(stop=>stop());t.state=v.state.doc.toString()===t.content?v.state:undefined;v.destroy();view.current=null}
  },[t])
+ return {host,view}
+}
+export const Editor=observer(function Editor({t}:{t:Tab}){
+ const file=useRef<HTMLInputElement>(null)
+ // A tab keeps its key bindings after this editor unmounts, so they pass the state in.
+ function execute(s:EditorState){
+ const {from,to}=s.selection.main
+ void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
+ }
+ const {host,view}=useEditor(t,execute)
  const text=()=>view.current!.state.doc.toString()
  function reformat(){
  try{

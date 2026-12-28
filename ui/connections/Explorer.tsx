@@ -2,7 +2,7 @@ import {useState,useEffect,useLayoutEffect,useRef,type PointerEvent as Press,typ
 import {observable} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {Entity,SavedQuery} from '../../shared/api'
-import {app,type Connection} from '../workspace/model'
+import {app,isView,type Connection} from '../workspace/model'
 import {mac,message} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
@@ -12,7 +12,8 @@ import {CreateDatabase} from '../tables/CreateDatabase'
 import {CreateSchema} from '../tables/CreateSchema'
 import type {Target} from '../tables/operations'
 import {TableDialog,noun,titles,type Task} from '../tables/TableDialog'
-import {openView} from '../tables/view'
+import {openTransfer} from '../transfer/Transfer'
+import {refreshView} from '../views/changes'
 import {Preferences} from '../workspace/Preferences'
 import {GettingStarted} from '../workspace/GettingStarted'
 
@@ -21,28 +22,39 @@ export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
  if(p.connected&&!isLocal(p.driver))actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ if(p.connected&&!isLocal(p.driver))actions.push(['Users',()=>app.users(p),'user'])
+ actions.push(['Transfer data',()=>openTransfer(p),'transfer'])
  for(const name of app.folders)if(name!==p.folder)actions.push(['Move to '+name,()=>app.arrange({[p.id]:name}),'folder'])
  if(p.folder)actions.push(['Move out of '+p.folder,()=>app.arrange({[p.id]:null}),'folder'])
  actions.push(['Remove connection',()=>app.forget(p),'x'])
  return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
- if(isLocal(p.driver))return item&&/^view$/i.test(item.kind)?[['Show definition',()=>openView(p,db,item),'columns']]:[]
- const target={p,db,item,schema:item?.schema||(app.place?.profile===p&&app.place.database===db&&app.place.schema)||'public'},mongo=p.driver==='mongo'
+ const transfer:Action=['Transfer data',()=>openTransfer(p,db,app.place?.profile===p&&app.place.database===db?app.place.schema:undefined,item),'transfer']
+ if(p.driver==='csv')return [transfer]
+ const target={p,db,item,schema:item?.schema||(p.driver==='sqlite'?'main':app.place?.profile===p&&app.place.database===db&&app.place.schema)||'public'},mongo=p.driver==='mongo'
  const open=(task:Task,glyph:Glyph='table',scope:Target=target):Action=>[mongo?titles[task].replace('table','collection'):titles[task],()=>{app.modal=<TableDialog task={task} target={scope}/>},glyph]
  const create:Action=mongo?open('create','plus',{...target,item:undefined}):['Create table',()=>app.design(p,db,target.schema),'plus']
+ const createView:Action=['Create view',()=>app.designView(p,db,target.schema),'plus']
+ if(p.driver==='sqlite'&&!isView(item))return item?[transfer]:[createView,transfer]
  if(item){
  const kind=item.kind.toLowerCase()
  const system=systemDatabases[p.driver].includes(db)||mongo&&item.name.startsWith('system.')
  const drop:Action[]=system?[]:[['Drop '+noun(target),open('drop')[1],'x']]
- // PostgreSQL can’t replace a materialized view, so its definition is only shown.
- if(kind==='view'||kind==='materialized view')return [[kind==='view'?'Edit view':'Show definition',()=>openView(p,db,item),'columns'],...drop]
- if(mongo)return [open('rename'),create,...drop]
- return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),...(system?[]:[open('truncate')]),...drop]:[create]
+ // What the server shows about itself isn't a view anyone can change.
+ if(kind==='system view')return []
+ if(isView(item)){
+ const refresh:Action[]=kind==='materialized view'?[['Refresh data',()=>refreshView(p,db,item,false),'refresh'],['Refresh data without locking',()=>refreshView(p,db,item,true),'refresh']]:[]
+ // MongoDB and SQLite have no command to rename a view.
+ const rename:Action[]=system||mongo||p.driver==='sqlite'?[]:[['Rename '+noun(target),open('rename')[1],'columns']]
+ return [['Edit view',()=>app.edit(p,db,item),'columns'],...refresh,...rename,createView,transfer,...drop]
  }
- const actions=[create]
- if(p.driver==='postgres')actions.push(['Create schema',()=>{app.modal=<CreateSchema target={target}/>},'folder'])
- actions.push(open('database','database'))
+ if(mongo)return [open('rename'),create,transfer,...drop]
+ return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),transfer,...(system?[]:[open('truncate')]),...drop]:[create]
+ }
+ const actions=[create,createView]
+ if(p.driver==='postgres')actions.push(['Create materialized view',()=>app.designView(p,db,target.schema,true),'plus'],['Create schema',()=>{app.modal=<CreateSchema target={target}/>},'folder'])
+ actions.push(transfer,open('database','database'))
  if(p.driver==='postgres')actions.push(open('renameDatabase','database'))
  actions.push(['Close database',()=>app.disconnect(p,db),'x'])
  if(!systemDatabases[p.driver].includes(db))actions.push(open('dropDatabase','x'))
@@ -113,26 +125,36 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  // Closing the database drops its objects, so fold the row instead of showing it as loading.
  useEffect(()=>loaded?()=>{setOpen(false);set([])}:undefined,[loaded])
  const failure=p.failed.get(db)
- const items=p.objects.get(db),groups=new Map<string,Entity[]>()
- if(items&&!app.filter)for(const name of p.schemas.get(db)??[])groups.set(name,[])
- for(const item of items??[]){
- if(!(item.schema+'.'+item.name).toLowerCase().includes(app.filter.toLowerCase()))continue
- const name=p.driver==='mongo'?'Collections':p.driver==='postgres'?item.schema:'Tables & views'
- if(!groups.has(name))groups.set(name,[])
- groups.get(name)!.push(item)
- }
+ const items=p.objects.get(db),pg=p.driver==='postgres',main=p.driver==='mongo'?'Collections':'Tables'
+ const shown=(items??[]).filter(o=>(o.schema+'.'+o.name).toLowerCase().includes(app.filter.toLowerCase()))
+ const plain=shown.filter(o=>!isView(o)),views=shown.filter(isView)
+ const schemas=[...new Set([...(pg&&items&&!app.filter?p.schemas.get(db)??[]:[]),...shown.map(o=>o.schema)])]
  // Groups start folded, but filtering reveals every match.
- const unfolded=(name:string)=>!!app.filter||opened.includes(name)
- const title=app.alias(p,db)
- return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(p.driver==='postgres'&&place.schema)} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
- <Collapse open={expanded}>
- {!groups.size&&<div className="tree-note">{!items?failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>:app.filter?'No matching objects':<>Nothing here yet.{tableActions(p,db).slice(0,1).map(([name,fn])=><button key={name} onClick={()=>invoke(fn)}>{name}</button>)}</>}</div>}
- {[...groups].map(([name,objects])=><div key={name}><MenuRow label={name} actions={p.driver==='postgres'?[['Create table',()=>app.design(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]:[]}><Row label={name} open={unfolded(name)} glyph="folder" selected={p.driver==='postgres'&&selected&&!browsing&&place.schema===name} onClick={()=>{
- if(opened.includes(name))return set(opened.filter(x=>x!==name))
- set([...opened,name])
- if(p.driver==='postgres')app.browse(p,db,name)
+ const unfolded=(key:string)=>!!app.filter||opened.includes(key)
+ const toggle=(key:string)=>set(opened.includes(key)?opened.filter(x=>x!==key):[...opened,key])
+ const rows=(objects:Entity[],group:string)=>objects.map(o=><MenuRow key={o.name} group={group} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={isView(o)?'columns':'table'} selected={selected&&browsing&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)
+ /** One kind of object. An empty one offers to create the first, unless a filter hides what is there. */
+ function folder(name:string,objects:Entity[],create:Action|undefined,key=name){
+ if(!objects.length&&app.filter)return null
+ return <div key={key}><MenuRow label={name} actions={create?[create]:[]}><Row label={name} open={unfolded(key)} glyph="folder" onClick={()=>toggle(key)}/></MenuRow>
+ <Collapse open={unfolded(key)}>{!objects.length&&<div className="tree-note">Nothing here yet.{create&&<button onClick={()=>invoke(create[1])}>{create[0]}</button>}</div>}{rows(objects,name)}</Collapse></div>
+ }
+ const viewFolder=(schema:string)=>folder('Views',views.filter(o=>!pg||o.schema===schema&&o.kind.toLowerCase()==='view'),['Create view',()=>app.designView(p,db,schema)],schema+'/views')
+ function schemaFolder(name:string){
+ const tables=plain.filter(o=>o.schema===name),materialized=views.filter(o=>o.schema===name&&o.kind.toLowerCase()==='materialized view')
+ return <div key={name}><MenuRow label={name} actions={[['Create table',()=>app.design(p,db,name)],['Create view',()=>app.designView(p,db,name)],['Create materialized view',()=>app.designView(p,db,name,true)],['Transfer data',()=>openTransfer(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]}><Row label={name} open={unfolded(name)} glyph="folder" selected={selected&&!browsing&&place.schema===name} onClick={()=>{
+ if(!opened.includes(name))app.browse(p,db,name)
+ toggle(name)
  }}/></MenuRow>
- <Collapse open={unfolded(name)}>{!objects.length&&<div className="tree-note">Nothing here yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{objects.map(o=><MenuRow key={o.name} group={name} label={o.name} actions={tableActions(p,db,o)}><Row label={o.name} glyph={/view$/i.test(o.kind)?'columns':'table'} selected={selected&&browsing&&active.object?.name===o.name&&active.object?.schema===o.schema} onClick={()=>app.open(p,db,o)}/></MenuRow>)}</Collapse></div>)}
+ <Collapse open={unfolded(name)}>{!tables.length&&!app.filter&&<div className="tree-note">No tables yet.<button onClick={()=>app.design(p,db,name)}>Create table</button></div>}{rows(tables,name)}
+ {viewFolder(name)}{!!materialized.length&&folder('Materialized views',materialized,['Create materialized view',()=>app.designView(p,db,name,true)],name+'/materialized')}</Collapse></div>
+ }
+ const title=app.alias(p,db)
+ return <><MenuRow label={title} actions={[['New query',()=>app.add(p,db)],...tableActions(p,db)]}><Row label={title} open={expanded} selected={selected&&!browsing&&!(pg&&place.schema)&&active?.designer!=='users'} onClick={()=>{setOpen(!expanded);if(!expanded)void app.database(p,db)}}/></MenuRow>
+ <Collapse open={expanded}>
+ {!items?<div className="tree-note">{failure===undefined?'Loading objects…':<><span title={failure}>Couldn’t load this database.</span><button onClick={()=>invoke(()=>p.load(db))}>Try again</button></>}</div>
+ :app.filter&&!shown.length?<div className="tree-note">No matching objects</div>
+ :pg?schemas.map(schemaFolder):<>{folder(main,plain,isLocal(p.driver)?undefined:tableActions(p,db)[0])}{p.driver!=='csv'&&viewFolder(p.driver==='sqlite'?'main':'')}</>}
  {items&&<Queries p={p} db={db}/>}
  </Collapse></>
 })
@@ -215,6 +237,7 @@ const Profile=observer(function Profile({p}:{p:Connection}){
  <Collapse open={p.opened}>
  {!p.databases.length&&<div className="tree-note">{p.connected?'No databases found':'Not connected'}</div>}
  {p.databases.map(db=><Database key={db} p={p} db={db}/>)}
+ {p.connected&&!isLocal(p.driver)&&!app.filter&&<Row label="Users" glyph="user" selected={app.active?.designer==='users'&&app.active.profile===p} onClick={()=>app.users(p)}/>}
  </Collapse>
  </div>
 })

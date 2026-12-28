@@ -1,6 +1,6 @@
 import {fieldTypes,identifier} from '../schema'
 
-export type Section='fields'|'indexes'|'foreign'|'uniques'|'checks'|'excludes'|'rules'|'triggers'|'options'|'comment'|'sql'
+export type Section='definition'|'advanced'|'fields'|'indexes'|'foreign'|'uniques'|'checks'|'excludes'|'rules'|'triggers'|'options'|'comment'|'sql'
 type Sql='postgres'|'mysql'
 // Lists of columns hold field ids, so renaming a field never breaks an index or key that uses it.
 // `sequences` belong to a PostgreSQL serial field. `keep` holds column details the form doesn't show, so changing something else can't lose them. `locked` is a definition the form can't express.
@@ -54,7 +54,7 @@ function need(section:Section,value:string,text:string){
 const word=(value:string)=>{if(!/^\w+$/.test(value))throw new Problem('options','Choose a valid option.');return value}
 const where=(value:string)=>value.trim()?' WHERE ('+value.trim()+')':''
 /** SQL for each part of a design. Foreign keys to the table itself use the name it has while the statement runs. */
-function writer(driver:Sql,db:string,d:Design,self:{schema:string;name:string}){
+export function writer(driver:Sql,db:string,d:Design,self:{schema:string;name:string}){
  const mysql=driver==='mysql'
  function id(section:Section,value:string){
  try{return identifier(driver,value.trim())}catch(e){throw new Problem(section,'“'+value+'”: '+(e as Error).message)}
@@ -86,7 +86,7 @@ function writer(driver:Sql,db:string,d:Design,self:{schema:string;name:string}){
  field:(f:Field,i:number)=>id('fields',need('fields',f.name,'Name field '+(i+1)+', or remove it.'))+' '+definition(f),
  key:(ids:string[])=>'PRIMARY KEY '+columns('fields',ids,'the key'),
  unique:(u:Unique,i:number)=>label('uniques',u.name)+(u.raw??'UNIQUE '+columns('uniques',u.columns,nth(u.name,'unique',i))),
- inlineIndex:(x:Index,i:number)=>(x.kind?x.kind+' ':'')+'INDEX '+(x.name.trim()?id('indexes',x.name)+' ':'')+columns('indexes',x.columns,nth(x.name,'index',i))+(x.method?' USING '+x.method:''),
+ inlineIndex:(x:Index,i:number)=>(x.kind?x.kind+' ':'')+'INDEX '+(x.name.trim()?id('indexes',x.name)+' ':'')+(x.raw??columns('indexes',x.columns,nth(x.name,'index',i))+(x.method?' USING '+x.method:'')),
  index:(x:Index,i:number,table:string)=>'CREATE '+(x.kind?x.kind+' ':'')+'INDEX '+(x.name.trim()?id('indexes',x.name)+' ':'')+'ON '+table+(x.method?' USING '+x.method:'')+' '+columns('indexes',x.columns,nth(x.name,'index',i))+where(x.where)+';',
  check:(c:Check,i:number)=>label('checks',c.name)+(c.raw??'CHECK ('+need('checks',c.expression,'Write the condition for '+nth(c.name,'check',i)+'.')+')'),
  exclude:(x:Exclude,i:number)=>label('excludes',x.name)+(x.raw??'EXCLUDE USING '+x.method+' ('+need('excludes',x.elements,'Write what '+nth(x.name,'exclude',i)+' compares.')+')'+where(x.where)),

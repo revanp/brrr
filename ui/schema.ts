@@ -21,8 +21,9 @@ export type Change={schema?:string;original?:string;name:string}&(
  {kind:'createDatabase';collection?:string;options?:DatabaseOptions}|
  {kind:'createSchema';owner?:string}|
  {kind:'drop';view?:'view'|'materialized view'}|
+ {kind:'rename';view?:'view'|'materialized view'}|
  {kind:'truncate';restart?:boolean}|
- {kind:'create'|'dropDatabase'|'dropSchema'|'database'|'rename'|'renameSchema'|'renameDatabase'})
+ {kind:'create'|'dropDatabase'|'dropSchema'|'database'|'renameSchema'|'renameDatabase'})
 export function identifier(driver:'postgres'|'mysql',value:unknown) {
   const mysql = driver === 'mysql';
   const quote = mysql ? '`' : '"';
@@ -32,9 +33,10 @@ export function identifier(driver:'postgres'|'mysql',value:unknown) {
     throw Error('Identifier is too long.');
   return quote + value.replaceAll(quote, quote + quote) + quote;
 }
-export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Change) {
+export function schemaStatement(driver:'postgres'|'mysql'|'sqlite', db:string, change:Change) {
   const mysql = driver === 'mysql';
-  const id = (value: unknown) => identifier(driver, value);
+  // SQLite quotes names the way PostgreSQL does.
+  const id = (value: unknown) => identifier(mysql ? 'mysql' : 'postgres', value);
   const { kind, name, original, schema } = change;
   if (kind === 'createDatabase') {
     const { owner, encoding, collation, ctype } = change.options ?? {};
@@ -73,6 +75,11 @@ export function schemaStatement(driver:'postgres'|'mysql', db:string, change:Cha
   switch (kind) {
     case 'drop':
       return 'DROP ' + (change.view ?? 'table').toUpperCase() + ' ' + table + ';';
+    case 'rename':
+      if (!change.view) throw Error('Unknown table operation.');
+      return mysql
+        ? 'RENAME TABLE ' + table + ' TO ' + id(db) + '.' + id(name) + ';'
+        : 'ALTER ' + change.view.toUpperCase() + ' ' + table + ' RENAME TO ' + id(name) + ';';
     case 'truncate':
       return 'TRUNCATE TABLE ' + table + (change.restart ? ' RESTART IDENTITY' : '') + ';';
     case 'duplicate': {

@@ -75,6 +75,13 @@ jobs:
           MYSQL_DATABASE: brrr
         ports: ['53306:3306']
         options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pbrrr" --health-interval 5s --health-retries 30
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: brrr
+          MARIADB_DATABASE: brrr
+        ports: ['53307:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 30
       mongo:
         image: mongo:7
         ports: ['57017:27017']
@@ -82,6 +89,7 @@ jobs:
     env:
       BRRR_TEST_POSTGRES: postgresql://postgres:brrr@127.0.0.1:55432/postgres
       BRRR_TEST_MYSQL: mysql://root:brrr@127.0.0.1:53306/brrr
+      BRRR_TEST_MARIADB: mysql://root:brrr@127.0.0.1:53307/brrr
       BRRR_TEST_MONGO: mongodb://127.0.0.1:57017
     steps:
       - uses: actions/checkout@v7
@@ -93,8 +101,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Test the engine against real servers
         run: cargo test --manifest-path src-tauri/engine/Cargo.toml --test databases -- --ignored
-      - name: Test the table designer against real servers
-        run: bun test tests/servers.test.ts
+      - name: Test the designers, data transfer and users against real servers
+        run: bun test tests/servers.test.ts tests/views.test.ts tests/transfer.test.ts tests/users.test.ts
 
   package:
     needs: [check, databases]

@@ -552,3 +552,365 @@ async fn mongo_finds_pages_and_cancels() {
     let slow = find(r#"{"$where":"sleep(100) || true"}"#, 500);
     assert_eq!(db.cancel(slow).await.unwrap_err(), "Query stopped.");
 }
+
+mod transfers {
+    use super::*;
+    use brrr_engine::Transfer;
+    use std::sync::Mutex;
+
+    /// Two connections on one engine, as "test" and "other".
+    async fn pair(from: &str, to: &str) -> (Db, Db) {
+        let (source, target) = (Db::open(from).await, Db::open(to).await);
+        let uri = match to {
+            "postgres" => std::env::var("BRRR_TEST_POSTGRES")
+                .unwrap_or("postgresql://postgres:brrr@127.0.0.1:55432/postgres".into()),
+            "mysql" => std::env::var("BRRR_TEST_MYSQL")
+                .unwrap_or("mysql://root:brrr@127.0.0.1:53306/brrr".into()),
+            _ => std::env::var("BRRR_TEST_MONGO").unwrap_or("mongodb://127.0.0.1:57017".into()),
+        };
+        let request = json!({"action": "connect", "driver": to, "uri": uri, "connection": "other"});
+        source
+            .server
+            .handle(serde_json::from_value(request).unwrap())
+            .await
+            .unwrap();
+        (source, target)
+    }
+
+    fn order(source: &Db, target: &Db, schema: &str, more: Value) -> Transfer {
+        let mut order = json!({
+            "run": "transfer",
+            "source": {"connection": "test", "database": source.database, "schema": source.schema},
+            "target": {"connection": "other", "database": target.database, "schema": schema},
+            "whole": true,
+        });
+        for (key, value) in more.as_object().unwrap() {
+            order[key] = value.clone();
+        }
+        serde_json::from_value(order).unwrap()
+    }
+
+    fn columns(names: &[(&str, &str)]) -> Value {
+        names
+            .iter()
+            .map(|(name, kind)| json!({"from": name, "to": name, "type": kind}))
+            .collect()
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mysql_to_postgres_and_back_keeps_values() {
+        let (my, pg) = pair("mysql", "postgres").await;
+        my.run("DROP TABLE IF EXISTS moved_out, moved_back")
+            .await
+            .unwrap();
+        let fields = "id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(50), body LONGBLOB, price DECIMAL(30,10), ratio FLOAT, big DOUBLE, flag BIT(1), bits BIT(5), at DATETIME(6), day DATE, clock TIME, doc JSON, pick ENUM('a','b')";
+        my.run(&format!(
+            "CREATE TABLE moved_out ({fields}); CREATE TABLE moved_back ({fields})"
+        ))
+        .await
+        .unwrap();
+        my.run(r#"INSERT INTO moved_out VALUES
+            (18446744073709551615, 'it''s \\ tab\t line\n é 🎉', X'00FF5C27', 12345678901234567890.1234567890, 0.1, 1e300, b'1', b'10101', '2024-02-29 23:59:59.123456', '1999-12-31', '23:01:02', '{"a": [1, "é"]}', 'b'),
+            (0, '', '', -1, -2.5, 0, b'0', b'0', '1000-01-01 00:00:00', '1000-01-01', '00:00:00', 'null', 'a'),
+            (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)"#)
+            .await
+            .unwrap();
+        pg.run("DROP TABLE IF EXISTS moved_out; CREATE TABLE moved_out (id numeric(20) PRIMARY KEY, name varchar(50), body bytea, price numeric(30,10), ratio real, big double precision, flag boolean, bits bit(5), at timestamp(6), day date, clock time, doc jsonb, pick varchar(255))")
+            .await
+            .unwrap();
+        let there = columns(&[
+            ("id", "numeric(20)"),
+            ("name", "varchar(50)"),
+            ("body", "bytea"),
+            ("price", "numeric(30,10)"),
+            ("ratio", "real"),
+            ("big", "double precision"),
+            ("flag", "boolean"),
+            ("bits", "bit(5)"),
+            ("at", "timestamp(6)"),
+            ("day", "date"),
+            ("clock", "time"),
+            ("doc", "jsonb"),
+            ("pick", "varchar(255)"),
+        ]);
+        let steps =
+            json!([{"kind": "copy", "from": "moved_out", "to": "moved_out", "columns": there}]);
+        my.server
+            .transfer(order(&my, &pg, "public", json!({"steps": steps})), |_| {})
+            .await
+            .unwrap();
+        let back = columns(&[
+            ("id", "bigint unsigned"),
+            ("name", "varchar(50)"),
+            ("body", "longblob"),
+            ("price", "decimal(30,10)"),
+            ("ratio", "float"),
+            ("big", "double"),
+            ("flag", "bit(1)"),
+            ("bits", "bit(5)"),
+            ("at", "datetime(6)"),
+            ("day", "date"),
+            ("clock", "time"),
+            ("doc", "json"),
+            ("pick", "enum('a','b')"),
+        ]);
+        let (pg, my) = pair("postgres", "mysql").await;
+        let steps =
+            json!([{"kind": "copy", "from": "moved_out", "to": "moved_back", "columns": back}]);
+        pg.server
+            .transfer(order(&pg, &my, "", json!({"steps": steps})), |_| {})
+            .await
+            .unwrap();
+        let same = my
+            .run("SELECT count(*) FROM moved_out a JOIN moved_back b ON a.id = b.id AND BINARY a.name <=> BINARY b.name AND a.body <=> b.body AND a.price <=> b.price AND a.ratio <=> b.ratio AND a.big <=> b.big AND a.flag <=> b.flag AND a.bits <=> b.bits AND a.at <=> b.at AND a.day <=> b.day AND a.clock <=> b.clock AND a.doc <=> b.doc AND a.pick <=> b.pick")
+            .await
+            .unwrap();
+        assert_eq!(same[0]["rows"], json!([["3"]]));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn postgres_to_sqlite_keeps_floats() {
+        let pg = Db::open("postgres").await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("floats.db");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("CREATE TABLE floats (id integer, v real)")
+            .unwrap();
+        pg.run("DROP TABLE IF EXISTS floats; CREATE TABLE floats AS SELECT 1 AS id, 0.1::float8 + 0.2::float8 AS v UNION ALL SELECT 2, -1.7976931348623157e308")
+            .await
+            .unwrap();
+        let request = json!({"action": "connect", "driver": "sqlite", "connection": "file", "settings": {"file": path}});
+        pg.server
+            .handle(serde_json::from_value(request).unwrap())
+            .await
+            .unwrap();
+        let steps = json!([{"kind": "copy", "from": "floats", "to": "floats", "columns": columns(&[("id", "integer"), ("v", "real")])}]);
+        let order = order(
+            &pg,
+            &pg,
+            "main",
+            json!({"steps": steps, "target": {"connection": "file", "database": "main", "schema": "main"}}),
+        );
+        pg.server.transfer(order, |_| {}).await.unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let read = |id: i64| -> f64 {
+            conn.query_row("SELECT v FROM floats WHERE id = ?", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!((read(1), read(2)), (0.1 + 0.2, f64::MIN));
+    }
+
+    /// A row the server can't take has to be refused, because sending it would end the connection.
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mysql_leaves_out_rows_that_are_too_large() {
+        let (pg, my) = pair("postgres", "mysql").await;
+        let packet = my.run("SELECT @@max_allowed_packet").await.unwrap()[0]["rows"][0][0]
+            .to_string()
+            .trim_matches('"')
+            .parse::<usize>()
+            .unwrap();
+        // Written as hex digits, so half of it is already too much.
+        let size = packet / 2;
+        pg.run(&format!("DROP TABLE IF EXISTS large_rows; CREATE TABLE large_rows AS SELECT i AS id, CASE i WHEN 2 THEN convert_to(repeat('x', {size}), 'UTF8') ELSE '\\x00'::bytea END AS body FROM generate_series(1, 3) i"))
+            .await
+            .unwrap();
+        my.run("DROP TABLE IF EXISTS large_rows; CREATE TABLE large_rows (id INT PRIMARY KEY, body LONGBLOB)")
+            .await
+            .unwrap();
+        for (lenient, kept) in [(false, "0"), (true, "2")] {
+            let steps = json!([{"kind": "copy", "from": "large_rows", "to": "large_rows", "columns": columns(&[("id", "int"), ("body", "longblob")])}]);
+            let result = pg
+                .server
+                .transfer(
+                    order(&pg, &my, "", json!({"steps": steps, "lenient": lenient})),
+                    |_| {},
+                )
+                .await;
+            match result {
+                Ok(_) => assert!(lenient),
+                Err(e) => assert!(!lenient && e.contains("max_allowed_packet"), "{e}"),
+            }
+            let rows = my.run("SELECT count(*) FROM large_rows").await.unwrap();
+            assert_eq!(rows[0]["rows"], json!([[kept]]));
+        }
+        my.run("DROP TABLE large_rows").await.unwrap();
+        pg.run("DROP TABLE large_rows").await.unwrap();
+    }
+
+    async fn leaves_out_bad_rows(driver: &str) {
+        let (source, target) = pair(driver, driver).await;
+        let table = format!("lenient_{driver}");
+        many_rows(&source, &table).await;
+        let place = if driver == "postgres" {
+            "transfer_target"
+        } else {
+            "brrr_transfer"
+        };
+        source
+            .run(&format!(
+                "DROP SCHEMA IF EXISTS {place} {}",
+                if driver == "postgres" { "CASCADE" } else { "" }
+            ))
+            .await
+            .unwrap();
+        source
+            .run(&format!("CREATE SCHEMA {place}; CREATE TABLE {place}.t (id INT PRIMARY KEY CHECK (id NOT IN (17, 4000)), body VARCHAR(200))"))
+            .await
+            .unwrap();
+        for whole in [true, false] {
+            source.run(&format!("DELETE FROM {place}.t")).await.unwrap();
+            let steps = json!([{"kind": "copy", "from": table, "to": "t", "columns": columns(&[("id", "int"), ("body", "varchar(200)")])}]);
+            let said = Mutex::new(Vec::new());
+            let mut order = order(
+                &source,
+                &target,
+                place,
+                json!({"steps": steps, "lenient": true, "whole": whole}),
+            );
+            if driver == "mysql" {
+                order.target.database = place.into();
+                order.target.schema = String::new();
+            }
+            let result = source
+                .server
+                .transfer(order, |p| said.lock().unwrap().push(json!(p)))
+                .await;
+            assert_eq!(result, Ok(true));
+            let last = said.lock().unwrap().last().cloned().unwrap();
+            assert_eq!((&last["rows"], &last["refused"]), (&json!(9998), &json!(2)));
+            let count = source
+                .run(&format!("SELECT count(*) FROM {place}.t"))
+                .await
+                .unwrap();
+            assert_eq!(count[0]["rows"], json!([["9998"]]));
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn postgres_leaves_out_bad_rows() {
+        leaves_out_bad_rows("postgres").await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mysql_leaves_out_bad_rows() {
+        leaves_out_bad_rows("mysql").await;
+    }
+
+    /// Stopping has to leave the target empty, and quickly.
+    async fn stops_and_rolls_back(driver: &str) {
+        let (source, target) = pair(driver, driver).await;
+        let table = format!("stopped_{driver}");
+        many_rows(&source, &table).await;
+        let other = if driver == "postgres" {
+            "mysql"
+        } else {
+            "postgres"
+        };
+        drop(target);
+        let (source, target) = {
+            drop(source);
+            pair(driver, other).await
+        };
+        target
+            .run(&format!("DROP TABLE IF EXISTS {table}_in"))
+            .await
+            .unwrap();
+        target
+            .run(&format!(
+                "CREATE TABLE {table}_in (id INT, body VARCHAR(200))"
+            ))
+            .await
+            .unwrap();
+        source
+            .run(&format!("DROP VIEW IF EXISTS {table}_huge"))
+            .await
+            .unwrap();
+        source
+            .run(&format!(
+                "CREATE VIEW {table}_huge AS SELECT a.id, a.body FROM {table} a, {table} b"
+            ))
+            .await
+            .unwrap();
+        let steps = json!([{"kind": "copy", "from": format!("{table}_huge"), "to": format!("{table}_in"), "columns": columns(&[("id", "int"), ("body", "varchar(200)")])}]);
+        let order = order(
+            &source,
+            &target,
+            target.schema,
+            json!({"steps": steps, "lenient": true}),
+        );
+        let server = source.server.clone();
+        let work = tokio::spawn(async move { server.transfer(order, |_| {}).await });
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        let began = Instant::now();
+        let found = source
+            .send(json!({"action": "cancel", "run": "transfer"}))
+            .await;
+        assert_eq!(found, Ok(json!(true)));
+        assert_eq!(work.await.unwrap(), Ok(false));
+        assert!(began.elapsed() < Duration::from_secs(5));
+        let count = target
+            .run(&format!("SELECT count(*) FROM {table}_in"))
+            .await
+            .unwrap();
+        assert_eq!(count[0]["rows"], json!([["0"]]));
+        source
+            .run(&format!("DROP VIEW {table}_huge"))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn postgres_to_mysql_stops() {
+        stops_and_rolls_back("postgres").await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mysql_to_postgres_stops() {
+        stops_and_rolls_back("mysql").await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a server"]
+    async fn mongo_copies_documents_as_they_are() {
+        let (source, target) = pair("mongo", "mongo").await;
+        for database in ["brrr_test", "brrr_transfer"] {
+            let mut request =
+                source.request(json!({"action": "command", "query": r#"{"drop": "moved"}"#}));
+            request.database = database.into();
+            let _ = source.server.handle(request).await;
+        }
+        let insert = r#"{"insert": "moved", "documents": [{"_id": 1, "long": {"$numberLong": "5"}, "whole": {"$numberDouble": "5.0"}, "at": {"$date": "2024-01-01T00:00:00Z"}}, {"_id": 2}]}"#;
+        source
+            .send(json!({"action": "command", "query": insert}))
+            .await
+            .unwrap();
+        let steps =
+            json!([{"kind": "copy", "from": "moved", "to": "moved", "filter": r#"{"_id": 1}"#}]);
+        let mut there = order(&source, &target, "", json!({"steps": steps}));
+        there.target.database = "brrr_transfer".into();
+        source.server.transfer(there.clone(), |_| {}).await.unwrap();
+        let mut request = source.request(
+            json!({"action": "editDocument", "object": "moved", "query": r#"{"_id": 1}"#}),
+        );
+        request.database = "brrr_transfer".into();
+        let text = source.server.handle(request).await.unwrap().to_string();
+        assert!(
+            text.contains("$numberLong") && text.contains("5.0"),
+            "{text}"
+        );
+        let error = source.server.transfer(there, |_| {}).await.unwrap_err();
+        assert!(error.contains("duplicate key"), "{error}");
+        let mut same = order(&source, &target, "", json!({"steps": []}));
+        same.target.database = "brrr_test".into();
+        let error = source.server.transfer(same, |_| {}).await.unwrap_err();
+        assert!(error.contains("same database"), "{error}");
+    }
+}

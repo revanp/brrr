@@ -4,12 +4,12 @@ mod updater;
 
 use brrr_engine::{
     redact_secrets, Config, Profile, ProfileSaveInput, ProfileStore, QueryStore, Reply, Request,
-    SaveOutcome, SavedQuery, Server,
+    SaveOutcome, SavedQuery, SavedTransfer, Server, Transfer, TransferStore,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, MenuItemKind};
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use updater::PendingUpdate;
 
@@ -17,6 +17,7 @@ struct AppState {
     server: Arc<Server>,
     profiles: Arc<ProfileStore>,
     queries: QueryStore,
+    transfers: TransferStore,
 }
 
 impl AppState {
@@ -171,6 +172,53 @@ async fn db_request(state: State<'_, AppState>, mut req: Request) -> Result<Repl
     }
 }
 
+/// Runs for as long as it takes, and tells the UI how far it is.
+#[tauri::command]
+async fn transfer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    order: Transfer,
+) -> Result<bool, String> {
+    let report = |progress| {
+        let _ = app.emit("transfer-progress", progress);
+    };
+    state.server.transfer(order, report).await
+}
+
+#[tauri::command]
+async fn transfers_list(state: State<'_, AppState>) -> Result<Vec<SavedTransfer>, String> {
+    state.transfers.list()
+}
+
+#[tauri::command]
+async fn transfers_save(
+    state: State<'_, AppState>,
+    name: String,
+    plan: serde_json::Value,
+    replace: bool,
+) -> Result<bool, String> {
+    state.transfers.save(&name, plan, replace)
+}
+
+#[tauri::command]
+async fn transfers_remove(state: State<'_, AppState>, name: String) -> Result<(), String> {
+    state.transfers.remove(&name)
+}
+
+#[tauri::command]
+async fn pick_target(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_file_name(name)
+        .add_filter("SQL", &["sql"])
+        .save_file(move |file| {
+            let path = file.and_then(|f| f.into_path().ok());
+            let _ = tx.send(path.map(|p| p.to_string_lossy().into_owned()));
+        });
+    rx.await.map_err(|_| "save dialog cancelled".to_string())
+}
+
 #[tauri::command]
 async fn pick_file(app: AppHandle, folder: bool) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -257,6 +305,7 @@ fn main() {
                 server: Arc::new(Server::new()),
                 profiles: Arc::new(profiles),
                 queries: QueryStore::new(data_dir.join("queries")),
+                transfers: TransferStore::new(data_dir.join("transfers.json")),
             });
             app.manage(PendingUpdate::default());
             Ok(())
@@ -274,6 +323,11 @@ fn main() {
             queries_remove,
             queries_move,
             db_request,
+            transfer,
+            transfers_list,
+            transfers_save,
+            transfers_remove,
+            pick_target,
             pick_file,
             export_csv,
             window_action,
