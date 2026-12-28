@@ -12,6 +12,7 @@ import {CreateDatabase} from '../tables/CreateDatabase'
 import {CreateSchema} from '../tables/CreateSchema'
 import type {Target} from '../tables/operations'
 import {TableDialog,noun,titles,type Task} from '../tables/TableDialog'
+import {openTransfer} from '../transfer/Transfer'
 import {refreshView} from '../views/changes'
 import {Preferences} from '../workspace/Preferences'
 import {GettingStarted} from '../workspace/GettingStarted'
@@ -21,18 +22,20 @@ export function createDatabase(p:Connection){app.modal=<CreateDatabase p={p}/>}
 export function profileActions(p:Connection):Action[]{
  const actions:Action[]=[['Edit connection',()=>editConnection(p),'database'],p.connected?['Disconnect',()=>app.disconnect(p),'unplug']:['Connect',()=>connect(p),'plug']]
  if(p.connected&&!isLocal(p.driver))actions.unshift(['Create database',()=>createDatabase(p),'plus'])
+ actions.push(['Transfer data',()=>openTransfer(p),'transfer'])
  for(const name of app.folders)if(name!==p.folder)actions.push(['Move to '+name,()=>app.arrange({[p.id]:name}),'folder'])
  if(p.folder)actions.push(['Move out of '+p.folder,()=>app.arrange({[p.id]:null}),'folder'])
  actions.push(['Remove connection',()=>app.forget(p),'x'])
  return actions
 }
 export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
- if(p.driver==='csv')return []
+ const transfer:Action=['Transfer data',()=>openTransfer(p,db,app.place?.profile===p&&app.place.database===db?app.place.schema:undefined,item),'transfer']
+ if(p.driver==='csv')return [transfer]
  const target={p,db,item,schema:item?.schema||(p.driver==='sqlite'?'main':app.place?.profile===p&&app.place.database===db&&app.place.schema)||'public'},mongo=p.driver==='mongo'
  const open=(task:Task,glyph:Glyph='table',scope:Target=target):Action=>[mongo?titles[task].replace('table','collection'):titles[task],()=>{app.modal=<TableDialog task={task} target={scope}/>},glyph]
  const create:Action=mongo?open('create','plus',{...target,item:undefined}):['Create table',()=>app.design(p,db,target.schema),'plus']
  const createView:Action=['Create view',()=>app.designView(p,db,target.schema),'plus']
- if(p.driver==='sqlite'&&!isView(item))return item?[]:[createView]
+ if(p.driver==='sqlite'&&!isView(item))return item?[transfer]:[createView,transfer]
  if(item){
  const kind=item.kind.toLowerCase()
  const system=systemDatabases[p.driver].includes(db)||mongo&&item.name.startsWith('system.')
@@ -41,14 +44,14 @@ export function tableActions(p:Connection,db:string,item?:Entity):Action[]{
  const refresh:Action[]=kind==='materialized view'?[['Refresh data',()=>refreshView(p,db,item,false),'refresh'],['Refresh data without locking',()=>refreshView(p,db,item,true),'refresh']]:[]
  // MongoDB and SQLite have no command to rename a view.
  const rename:Action[]=system||mongo||p.driver==='sqlite'?[]:[['Rename '+noun(target),open('rename')[1],'columns']]
- return [['Edit view',()=>app.edit(p,db,item),'columns'],...refresh,...rename,createView,...drop]
+ return [['Edit view',()=>app.edit(p,db,item),'columns'],...refresh,...rename,createView,transfer,...drop]
  }
- if(mongo)return [open('rename'),create,...drop]
- return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),...(system?[]:[open('truncate')]),...drop]:[create]
+ if(mongo)return [open('rename'),create,transfer,...drop]
+ return kind==='base table'?[['Edit table',()=>app.edit(p,db,item),'columns'],create,open('duplicate'),open('import'),transfer,...(system?[]:[open('truncate')]),...drop]:[create]
  }
  const actions=[create,createView]
  if(p.driver==='postgres')actions.push(['Create materialized view',()=>app.designView(p,db,target.schema,true),'plus'],['Create schema',()=>{app.modal=<CreateSchema target={target}/>},'folder'])
- actions.push(open('database','database'))
+ actions.push(transfer,open('database','database'))
  if(p.driver==='postgres')actions.push(open('renameDatabase','database'))
  actions.push(['Close database',()=>app.disconnect(p,db),'x'])
  if(!systemDatabases[p.driver].includes(db))actions.push(open('dropDatabase','x'))
@@ -136,7 +139,7 @@ const Database=observer(function Database({p,db}:{p:Connection;db:string}){
  const viewFolder=(schema:string)=>folder('Views',views.filter(o=>o.kind.toLowerCase()==='view'&&(!pg||o.schema===schema)),['Create view',()=>app.designView(p,db,schema)],schema+'/views')
  function schemaFolder(name:string){
  const tables=plain.filter(o=>o.schema===name),materialized=views.filter(o=>o.schema===name&&o.kind.toLowerCase()==='materialized view')
- return <div key={name}><MenuRow label={name} actions={[['Create table',()=>app.design(p,db,name)],['Create view',()=>app.designView(p,db,name)],['Create materialized view',()=>app.designView(p,db,name,true)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]}><Row label={name} open={unfolded(name)} glyph="folder" selected={selected&&!browsing&&place.schema===name} onClick={()=>{
+ return <div key={name}><MenuRow label={name} actions={[['Create table',()=>app.design(p,db,name)],['Create view',()=>app.designView(p,db,name)],['Create materialized view',()=>app.designView(p,db,name,true)],['Transfer data',()=>openTransfer(p,db,name)],[titles.renameSchema,()=>{app.modal=<TableDialog task="renameSchema" target={{p,db,schema:name}}/>}],[titles.dropSchema,()=>{app.modal=<TableDialog task="dropSchema" target={{p,db,schema:name}}/>}]]}><Row label={name} open={unfolded(name)} glyph="folder" selected={selected&&!browsing&&place.schema===name} onClick={()=>{
  if(!opened.includes(name))app.browse(p,db,name)
  toggle(name)
  }}/></MenuRow>

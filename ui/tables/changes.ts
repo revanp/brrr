@@ -1,20 +1,22 @@
+import type {Entity} from '../../shared/api'
 import {get,message} from '../api'
-import {app,same,type Tab} from '../workspace/model'
+import {app,same,type Connection,type Tab} from '../workspace/model'
 import {alterations,Problem,statements,type Changes,type Design,type Trigger} from './design'
 import {guard} from './operations'
 import {fromMysql,fromPostgres,pgQuery} from './read'
 
 const run=(t:Tab,query:string)=>get('query',{connection:t.profile.id,database:t.database,query})
-async function read(t:Tab):Promise<Design>{
- const {schema,name}=t.object!
- if(t.profile.driver==='postgres'){
- const found=(await run(t,pgQuery(schema,name))).rows[0]
+const read=(t:Tab)=>readTable(t.profile,t.database,t.object!)
+export async function readTable(p:Connection,database:string,{schema,name}:Entity):Promise<Design>{
+ const run=(query:string)=>get('query',{connection:p.id,database,query})
+ if(p.driver==='postgres'){
+ const found=(await run(pgQuery(schema,name))).rows[0]
  if(!found)throw Error('This table isn’t on the server anymore.')
  return fromPostgres(schema,name,JSON.parse(String(found[0])))
  }
  const id=(value:string)=>'`'+value.replaceAll('`','``')+'`',text=(value:string)=>"'"+value.replaceAll('\\','\\\\').replaceAll("'","''")+"'"
- const [table,triggers]=await Promise.all([run(t,'SHOW CREATE TABLE '+id(t.database)+'.'+id(name)),
- run(t,'SELECT TRIGGER_NAME, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT, DEFINER FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA='+text(t.database)+' AND EVENT_OBJECT_TABLE='+text(name)+' ORDER BY TRIGGER_NAME')])
+ const [table,triggers]=await Promise.all([run('SHOW CREATE TABLE '+id(database)+'.'+id(name)),
+ run('SELECT TRIGGER_NAME, ACTION_TIMING, EVENT_MANIPULATION, ACTION_STATEMENT, DEFINER FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA='+text(database)+' AND EVENT_OBJECT_TABLE='+text(name)+' ORDER BY TRIGGER_NAME')])
  return fromMysql(schema,name,String(table.rows[0][1]),triggers.rows.map(r=>r.map(String)))
 }
 function show(t:Tab,design:Design){t.untouched=JSON.stringify(design);t.design=design}

@@ -1,6 +1,7 @@
 use crate::connection::{connect_pg, open, pg_message, Connection};
 use crate::sqlite;
 use crate::stop::{is_plain_read, Control, Stop, MYSQL_SERVER};
+use crate::transfer::{self, Progress, Transfer};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{
     build_diagram, identifier, namespace, page_size, plan_edit, plan_page, Column,
@@ -23,7 +24,7 @@ use tokio_postgres::{Client as PgClient, Row as PgRow, SimpleQueryMessage};
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 const UNFINISHED: &str =
     "database request timed out. The server may still finish it, so check before you try again.";
-const UNFINISHED_STOP: &str =
+pub(crate) const UNFINISHED_STOP: &str =
     "Brrr stopped waiting, but the server may still finish this. Check before you try again.";
 
 #[derive(Default)]
@@ -69,6 +70,36 @@ impl Server {
             .insert(id.clone(), cancelled.clone());
         let result = self.run_until(req, &cancelled).await;
         self.runs.lock().unwrap().remove(&id);
+        result
+    }
+
+    async fn connection(&self, id: &str) -> Result<Arc<Connection>, String> {
+        let map = self.connections.read().await;
+        map.get(id)
+            .cloned()
+            .ok_or_else(|| "connect to a database first".to_string())
+    }
+
+    /// Copies between two connections, for as long as that takes. A "cancel" with the same `run`
+    /// stops it, and then this returns false.
+    pub async fn transfer(
+        &self,
+        order: Transfer,
+        report: impl Fn(Progress) + Send + Sync,
+    ) -> Result<bool, String> {
+        let source = self.connection(&order.source.connection).await?;
+        let target = match order.file {
+            Some(_) => None,
+            None => Some(self.connection(&order.target.connection).await?),
+        };
+        let cancelled = Arc::new(Notify::new());
+        self.runs
+            .lock()
+            .unwrap()
+            .insert(order.run.clone(), cancelled.clone());
+        let result =
+            transfer::perform(&source, target.as_deref(), &order, &cancelled, &report).await;
+        self.runs.lock().unwrap().remove(&order.run);
         result
     }
 
@@ -152,12 +183,7 @@ impl Server {
             _ => {}
         }
 
-        let conn = {
-            let map = self.connections.read().await;
-            map.get(&req.connection)
-                .cloned()
-                .ok_or_else(|| "connect to a database first".to_string())?
-        };
+        let conn = self.connection(&req.connection).await?;
 
         match conn.as_ref() {
             Connection::Postgres {
@@ -1179,7 +1205,7 @@ fn json_for_editing(value: Bson) -> Value {
     extended_json(value, |v| i32::try_from(v).is_ok())
 }
 
-fn parse_extjson_doc(raw: &str) -> Result<Document, String> {
+pub(crate) fn parse_extjson_doc(raw: &str) -> Result<Document, String> {
     let value: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
     let bson = Bson::try_from(value).map_err(|e| e.to_string())?;
     match bson {
