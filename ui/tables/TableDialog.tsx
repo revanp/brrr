@@ -14,6 +14,7 @@ export const titles={database:'Edit database',create:'Create collection',rename:
 export type Task=keyof typeof titles
 const where=({p,db,item,schema}:Target)=>[p.name,app.alias(p,db),p.driver==='postgres'&&item&&schema].filter(Boolean).join(' / ')
 
+const viewOf=(target:Target)=>{const kind=noun(target);return kind==='view'||kind==='materialized view'?kind:undefined}
 export function noun({p,item}:Target){
  const kind=item?.kind.toLowerCase()
  return kind==='view'||kind==='materialized view'?kind:p.driver==='mongo'?'collection':'table'
@@ -22,7 +23,7 @@ function Drop({target,task}:{target:Target;task:'drop'|'dropSchema'|'dropDatabas
  const {p,db,item,schema}=target
  const [typed,type]=useState('')
  const {data,error}=useLoad(useCallback(async()=>{if(task==='dropDatabase')await checkSignIn(target,'dropped');return true},[task,target]))
- const object=noun(target),view=object==='view'||object==='materialized view'?object:undefined
+ const object=noun(target),view=viewOf(target)
  const [what,name,warning]=task==='drop'?[object,item!.name,view?'The data it reads from stays.'+(p.driver==='postgres'?' If something else still depends on it, the server will refuse.':'')
  :p.driver==='mongo'?'Its documents and indexes go with it. A database disappears along with its last collection.'
  :'Its rows, indexes and triggers go with it. If something else still depends on it, the server will refuse.']
@@ -68,9 +69,9 @@ function Name({target,task}:{target:Target;task:Naming}){
  const [name,setName]=useState(task==='create'?'':old+(task==='duplicate'?'_copy':'')),[data,copy]=useState(false)
  const first=useRef<HTMLInputElement>(null)
  useLayoutEffect(()=>first.current!.select(),[])
- const [action,busy,failure]=task==='create'?['Create collection','Creating…','create the collection']:task==='duplicate'?['Duplicate','Copying…','duplicate the table']:['Rename','Renaming…','rename the '+(base?'database':task==='renameSchema'?'schema':'collection')]
- return <ActionForm title={titles[task]} action={action} busyAction={busy} failure={failure} target={target} ready={!!allowed} blocked={error} prepare={()=>plan(target,task==='duplicate'?{kind:task,name:name.trim(),data}:{kind:task,name:name.trim()})}>
- <p>{task==='create'?'A new collection in ':task==='duplicate'?<>A copy of <strong>{old}</strong> in </>:<>A new name for <strong>{old}</strong> in </>}{base?p.name:where(target)}.{(base||task==='renameSchema')&&' Queries, apps and saved connections that use the old name need updating.'}</p>
+ const [action,busy,failure]=task==='create'?['Create collection','Creating…','create the collection']:task==='duplicate'?['Duplicate','Copying…','duplicate the table']:['Rename','Renaming…','rename the '+(base?'database':task==='renameSchema'?'schema':noun(target))]
+ return <ActionForm title={task==='rename'?'Rename '+noun(target):titles[task]} action={action} busyAction={busy} failure={failure} target={target} ready={!!allowed} blocked={error} prepare={()=>plan(target,task==='duplicate'?{kind:task,name:name.trim(),data}:task==='rename'?{kind:task,name:name.trim(),view:viewOf(target)}:{kind:task,name:name.trim()})}>
+ <p>{task==='create'?'A new collection in ':task==='duplicate'?<>A copy of <strong>{old}</strong> in </>:<>A new name for <strong>{old}</strong> in </>}{base?p.name:where(target)}.{(base||task==='renameSchema'||task==='rename')&&' Queries, apps and saved connections that use the old name need updating.'}</p>
  <label>Name<input ref={first} name="name" required autoComplete="off" spellCheck={false} placeholder="e.g. users" value={name} onChange={e=>setName(e.target.value)}/></label>
  {task==='duplicate'&&<label>What to copy<select name="copy" value={data?'data':'schema'} onChange={e=>copy(e.target.value==='data')}><option value="schema">Structure only</option><option value="data">Fields and rows</option></select>
  <small>{data?'Leaves out keys, indexes and constraints.':'Leaves out foreign keys and triggers. A serial field can keep counting from the original’s sequence.'}</small></label>}

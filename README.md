@@ -61,7 +61,8 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 - **Edit database** sets a display name that only Brrr uses. PostgreSQL also supports a server connection limit, and MySQL supports a default character set for future tables.
 - **Create table** opens a designer in its own tab, with sections for fields, indexes, foreign keys, uniques, checks, triggers, options and a comment. PostgreSQL adds excludes and rules. **SQL preview** shows what will run. PostgreSQL creates everything in one transaction. MySQL can't, so if a trigger fails the table stays and only the triggers are retried.
 - **Edit table** opens the same designer for a table that already exists. **Save changes** shows the SQL first and runs only what differs. Anything you delete needs its exact name. PostgreSQL applies everything or nothing. MySQL does too for the table itself, then replaces triggers one by one and puts the old one back if its replacement is refused. Definitions the form can't express, such as an index on an expression, are shown as they are and can be renamed or removed. If someone else changed the table in the meantime, Brrr asks you to reload it. Renames leave existing query text unchanged.
-- **Edit view** opens a view's definition in a query tab. Change it and run it to save. PostgreSQL materialized views can't be replaced, so **Show definition** only shows theirs. **Drop view** requires the exact name.
+- **Create view** and **Edit view** open a designer in its own tab. Write the query under **Definition** and press **Preview** to see up to 50 rows before you save. **Advanced** holds the owner, check option, security options and comment on PostgreSQL, the column names, check option, algorithm, SQL security and definer on MySQL, and the column names on SQLite. On MongoDB, choose a collection and write the pipeline. **Rename view** works on PostgreSQL and MySQL. **Drop view** requires the exact name.
+- PostgreSQL **materialized views** can be created, edited, renamed, dropped and refreshed. PostgreSQL can't change what one runs, so saving a new query drops it and makes it again with its indexes, privileges, comment and owner, in one transaction and after you type its name. A refresh has the same 30-second limit as other operations.
 - MongoDB supports creating, renaming and dropping collections. **Drop collection** requires the exact name. The rename command requires permission on the admin database and will not replace an existing collection.
 
 ### Table maintenance
@@ -90,7 +91,7 @@ Click **Test connection**, then **Save & connect**. Click a database in the expl
 
 ### SQLite and CSV files
 
-- **SQLite** — Choose a database file that already exists. You can browse, query and edit rows as in the other SQL engines, and look at structure and view definitions. Change tables with SQL in the editor; the table designer doesn't cover SQLite yet.
+- **SQLite** — Choose a database file that already exists. You can browse, query and edit rows as in the other SQL engines, look at structure, and design views. Change tables with SQL in the editor; the table designer doesn't cover SQLite yet.
 - **CSV** — Choose one file, or a folder to get a table for every `.csv` and `.tsv` file in it. Brrr copies them into a temporary database when you connect, so SQL works on them, including `JOIN` between files. The connection is read-only and never changes your files. **Refresh** in the explorer loads files again after they change. Brrr detects the separator, the header row and numeric columns for each file, and you can set them under **How to read the files**. Codes such as `007` stay text, and empty fields become `NULL`. Files can be UTF-8 or Windows-1252. Loading has to finish within 25 seconds.
 
 ### Connection options

@@ -36,7 +36,7 @@ export async function leave(tabs:Tab[]){
  if(app.prompt)return false
  for(const t of tabs){
  if(t.unsaved||t.dirty)app.select(t)
- if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this table design?':'Discard pending changes?'))return false
+ if(t.unsaved&&!await ask(t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this '+t.designer+' design?':'Discard pending changes?'))return false
  if(t.dirty&&!await prompt(t,true))return false
  }
  return true

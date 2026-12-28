@@ -3,6 +3,7 @@ import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
 import type {Condition,Diagram,Entity,Order,Profile,Result,SavedQuery,Scope} from '../../shared/api'
 import {newDesign,type Design,type Section} from '../tables/design'
+import {newView,type View} from '../views/design'
 import {api,ask,get,mac,message,request} from '../api'
 import {isLocal} from '../engines'
 import {packFind,unpackFind} from '../editor/saved'
@@ -63,9 +64,13 @@ export class Connection {
 /** A result with changes that aren’t saved yet. `removed` holds the indexes of rows to delete. */
 export interface Draft extends Result{removed?:number[]}
 export class Tab{
- designer=false
+ designer:''|'table'|'view'=''
  design?:Design
+ view?:View
+ // Goes up when a view is read again, so its editor starts over with the new text.
+ version=0
  section:Section='fields'
+ // The design as it was read, to tell whether it changed.
  untouched=''
  readonly id=crypto.randomUUID()
  state?:EditorState
@@ -118,7 +123,7 @@ export class Tab{
  this.content=this.clean=text
  makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
  }
- get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched}
+ get unsaved(){return !!this.draft||!!this.design&&JSON.stringify(this.design)!==this.untouched||!!this.view&&(this.content!==this.text||JSON.stringify(this.view)!==this.untouched)}
  // The text that goes to disk.
  get body(){
  const {content,object,sort,limit}=this
@@ -290,12 +295,18 @@ class Workspace{
  }
  design(p:Connection,db:string,schema:string){
  const t=this.add(p,db,undefined,'','New table')
- t.designer=true;t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ t.designer='table';t.design=newDesign(schema);t.untouched=JSON.stringify(t.design)
+ }
+ designView(p:Connection,db:string,schema:string,materialized=false){
+ const t=this.add(p,db,undefined,p.driver==='mongo'?'[]':'','New view')
+ t.designer='view';t.section='definition';t.view=newView(schema,{materialized});t.untouched=JSON.stringify(t.view)
  }
  edit(p:Connection,db:string,item:Entity){
  const open=this.tabs.find(t=>t.designer&&t.profile===p&&t.database===db&&same(t.object,item))
  if(open){this.select(open);return}
- this.add(p,db,item,'',item.name).designer=true
+ const t=this.add(p,db,item,'',item.name)
+ t.designer=isView(item)?'view':'table'
+ if(t.designer==='view')t.section='definition'
  }
  query(text?:string,label?:string){
  const at=this.place,t=this.active
@@ -415,4 +426,5 @@ class Workspace{
  }
 }
 export const app=new Workspace()
+export const isView=(item?:Entity)=>/view$/i.test(item?.kind??'')
 export const same=(a?:Entity,b?:Entity)=>a?.name===b?.name&&a?.schema===b?.schema
