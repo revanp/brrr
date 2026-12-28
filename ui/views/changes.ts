@@ -11,26 +11,27 @@ const GONE='This view isn’t on the server anymore.'
 const UNREADABLE='This view uses something the form can’t show, so edit it as SQL instead.'
 const run=(t:Tab,query:string)=>get(t.mongo?'command':'query',{connection:t.profile.id,database:t.database,query})
 /** The statement that made the view, as MySQL and SQLite keep it. SQLite adds the view's triggers. */
-async function source(t:Tab):Promise<string[]>{
- const {name}=t.object!
- if(t.profile.driver==='mysql')return [String((await run(t,'SHOW CREATE VIEW '+identifier('mysql',t.database)+'.'+identifier('mysql',name))).rows[0][1])]
- const rows=(await run(t,`SELECT sql FROM sqlite_schema WHERE type='view' AND name=${literal(name)} OR type='trigger' AND lower(tbl_name)=lower(${literal(name)}) ORDER BY type='trigger', name`)).rows
+async function source(p:Connection,database:string,{name}:Entity):Promise<string[]>{
+ const run=(query:string)=>get('query',{connection:p.id,database,query})
+ if(p.driver==='mysql')return [String((await run('SHOW CREATE VIEW '+identifier('mysql',database)+'.'+identifier('mysql',name))).rows[0][1])]
+ const rows=(await run(`SELECT sql FROM sqlite_schema WHERE type='view' AND name=${literal(name)} OR type='trigger' AND lower(tbl_name)=lower(${literal(name)}) ORDER BY type='trigger', name`)).rows
  if(!rows.length)throw Error(GONE)
  return rows.map(r=>String(r[0]))
 }
-async function read(t:Tab):Promise<Definition>{
- const {name,schema}=t.object!
- if(t.profile.driver==='postgres'){
- const found=(await run(t,pgViewQuery(schema,name))).rows[0]
+const read=(t:Tab)=>readView(t.profile,t.database,t.object!)
+export async function readView(p:Connection,database:string,item:Entity):Promise<Definition>{
+ const {name,schema}=item,run=(query:string)=>get(p.driver==='mongo'?'command':'query',{connection:p.id,database,query})
+ if(p.driver==='postgres'){
+ const found=(await run(pgViewQuery(schema,name))).rows[0]
  if(!found)throw Error(GONE)
  return viewFromPostgres(schema,name,JSON.parse(String(found[0])))
  }
- if(t.mongo){
- const reply=JSON.parse(String((await run(t,JSON.stringify({listCollections:1,filter:{name,type:'view'}}))).rows[0][0])),options=reply.cursor.firstBatch[0]?.options
+ if(p.driver==='mongo'){
+ const reply=JSON.parse(String((await run(JSON.stringify({listCollections:1,filter:{name,type:'view'}}))).rows[0][0])),options=reply.cursor.firstBatch[0]?.options
  if(!options)throw Error(GONE)
  return viewFromMongo(name,options)
  }
- const [sql,...triggers]=await source(t),found=t.profile.driver==='mysql'?viewFromMysql(name,sql):viewFromSqlite(name,sql,triggers)
+ const [sql,...triggers]=await source(p,database,item),found=p.driver==='mysql'?viewFromMysql(name,sql):viewFromSqlite(name,sql,triggers)
  if(!found)throw Error(UNREADABLE)
  return found
 }
@@ -45,7 +46,7 @@ export async function loadView(t:Tab){
 }
 /** For a view the form can't show: opens it as a statement that saves it again when run. */
 export async function openSql(t:Tab){
- const [sql]=await source(t),name=t.object!.name
+ const [sql]=await source(t.profile,t.database,t.object!),name=t.object!.name
  app.add(t.profile,t.database,undefined,t.profile.driver==='mysql'?replaceView(sql):sql,name+'.sql').once=true
 }
 const before=(t:Tab):Definition|undefined=>t.object&&{view:JSON.parse(t.untouched) as View,body:t.text}

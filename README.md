@@ -65,6 +65,17 @@ Right-click an explorer row or use its **…** menu. The command palette also of
 - PostgreSQL **materialized views** can be created, edited, renamed, dropped and refreshed. PostgreSQL can't change what one runs, so saving a new query drops it and makes it again with its indexes, privileges, comment and owner, in one transaction and after you type its name. A refresh has the same 30-second limit as other operations.
 - MongoDB supports creating, renaming and dropping collections. **Drop collection** requires the exact name. The rename command requires permission on the admin database and will not replace an existing collection.
 
+### Data transfer
+
+**Transfer data** copies tables, views and collections from one connection to another, or into an SQL file. Open it from the title bar, the command palette, or the menu of a connection, database, schema or table.
+
+- Choose a **Source** and a **Target**, swap them if you need to, then pick the objects. Each table can get another name, leave out or rename fields, use other types and copy only the rows that match a condition.
+- PostgreSQL, MySQL, MariaDB and SQLite copy to each other, with types and simple defaults converted. CSV files can only be a source. MongoDB copies to MongoDB. Views, triggers and checks only come along between databases of one kind.
+- **Options** decide what is created. By default Brrr creates what is missing and adds rows to tables that already exist. **Drop what is there first** replaces them, and needs the exact name of the target. It never asks for a cascade.
+- The review lists what happens to each object, what won't be copied, and the SQL. While it runs you see the rows per step, a log, and **Stop**. A table that is stopped or fails gets none of the new rows, unless you turn that option off. Tables that had finished stay. MySQL targets need a transactional engine such as InnoDB.
+- **Continue after an error** leaves out rows the target refuses and names them in the log.
+- **Save profile** keeps a setup to run again, without passwords. PostgreSQL functions and rules aren't copied, so a trigger needs its function on the target.
+
 ### Table maintenance
 
 Open the table menu or search the command palette. These actions target PostgreSQL and MySQL base tables.

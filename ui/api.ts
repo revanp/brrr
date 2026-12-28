@@ -1,4 +1,4 @@
-import type {Bridge,Config,Op,Operations,Profile,Reply,Request,SavedQuery,UpdateInfo,UpdateProgress} from '../shared/api'
+import type {Bridge,Config,Op,Operations,Profile,Reply,Request,SavedQuery,SavedTransfer,Transfer,TransferProgress,UpdateInfo,UpdateProgress} from '../shared/api'
 
 type TauriInternals={
  invoke:<T>(cmd:string,args?:Record<string,unknown>)=>Promise<T>
@@ -44,6 +44,12 @@ function createTauriBridge(internals:TauriInternals):Bridge{
   renameQuery:(connection:string,query:SavedQuery,to:string)=>internals.invoke<void>('queries_rename',{connection,...query,to}),
   removeQuery:(connection:string,query:SavedQuery)=>internals.invoke<void>('queries_remove',{connection,...query}),
   moveQueries:(connection:string,from:string,to:string)=>internals.invoke<void>('queries_move',{connection,from,to}),
+  transfer:(order:Transfer)=>internals.invoke<boolean>('transfer',{order}),
+  onTransferProgress:(handler:(progress:TransferProgress)=>void)=>listenEvent(internals,'transfer-progress',handler),
+  transfers:()=>internals.invoke<SavedTransfer[]>('transfers_list'),
+  saveTransfer:(name:string,plan:unknown,replace:boolean)=>internals.invoke<boolean>('transfers_save',{name,plan,replace}),
+  removeTransfer:(name:string)=>internals.invoke<void>('transfers_remove',{name}),
+  pickTarget:async(name:string)=>(await internals.invoke<string|null>('pick_target',{name}))??undefined,
   export:(csv:string)=>internals.invoke<boolean>('export_csv',{csv}),
   window:(action:'minimize'|'maximize'|'close'|'destroy')=>internals.invoke<void>('window_action',{action}),
   // Tauri only waits for a listener that names the window.

@@ -9,6 +9,7 @@ import {connect,editConnection} from '../connections/ConnectionForm'
 import {Preferences,Shortcuts} from './Preferences'
 import {Compare} from '../results/Review'
 import {Diagram} from './Diagram'
+import {openTransfer} from '../transfer/Transfer'
 import {saveQuery} from './Leave'
 
 export const History=observer(function History(){
@@ -40,8 +41,8 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  ...(p?.objects.get(db)??[]).map((x):Action=>[[x.schema,x.name].filter(Boolean).join('.'),()=>app.open(p!,db,x),'table']),
  ...(p?.queries??[]).filter(q=>q.database===db).map((q):Action=>[q.name,()=>app.openQuery(p!,q),'code']),
  ...([...app.profiles.values()].filter(x=>!x.connected).map((x):Action=>['Connect to '+x.title,()=>connect(x),'plug'])),
- ['New connection',()=>editConnection(),'plus'],
- ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')):[]),
+ ['New connection',()=>editConnection(),'plus'],...(p?[]:[['Transfer data',()=>openTransfer(),'transfer']] as Action[]),
+ ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p).filter(([name])=>!at||name!=='Transfer data'):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')&&name!=='Transfer data'):[]),
  ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t&&!t.designer&&(!t.browser||t.mongo)?[['Save query',()=>saveQuery(t),'save']] as Action[]:[]),...(t?.running?[['Stop query',()=>t.stop(),'stop']] as Action[]:[]),...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
  ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)

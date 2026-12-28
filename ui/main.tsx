@@ -19,8 +19,10 @@ import {Explorer} from './connections/Explorer'
 import {FirstRun} from './connections/FirstRun'
 import {engines} from './engines'
 import {Icon,Tool} from './Icon'
-import {api,mac} from './api'
+import {api,ask,mac} from './api'
 import {leave,saveQuery} from './workspace/Leave'
+import {openTransfer} from './transfer/Transfer'
+import {current} from './transfer/wizard'
 
 function palette(){
  if(!app.welcome)app.modal=<Palette at={app.place} t={app.active}/>
@@ -68,6 +70,7 @@ const App=observer(function App(){
  <div className="bar"><Tool id="prevTab" name="left" title="Previous tab" onClick={()=>step(-1)}/><Tool id="nextTab" name="chevron" title="Next tab" onClick={()=>step(1)}/>
  <button id="newQuery" disabled={!place} title={place?'New query on '+place.profile.title+' / '+app.alias(place.profile,place.database):'Choose a database first'} onClick={()=>app.query()}><Icon name="code"/>New query</button>
  <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mac?'⌘':'Ctrl'} K</kbd></button>
+ <Tool id="transfer" name="transfer" title="Transfer data" onClick={()=>openTransfer(place?.profile??app.host,place?.database,place?.schema)}/>
  <Tool id="history" name="history" title="Query history" onClick={()=>app.modal=<History/>}/>
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
@@ -78,5 +81,8 @@ const App=observer(function App(){
 })
 createRoot(document.getElementById('root')!).render(<App/>)
 void app.init()
-void api?.onClose(async()=>{if(await leave(app.tabs))await api?.window('destroy')})
+void api?.onClose(async()=>{
+ if(current.wizard?.running&&!await ask('A transfer is still running. Stop it and quit?'))return
+ if(await leave(app.tabs))await api?.window('destroy')
+})
 void updates.init()
