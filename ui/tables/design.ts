@@ -1,6 +1,6 @@
 import {fieldTypes,identifier} from '../schema'
 
-export type Section='fields'|'indexes'|'foreign'|'uniques'|'checks'|'excludes'|'rules'|'triggers'|'options'|'comment'|'sql'
+export type Section='definition'|'advanced'|'fields'|'indexes'|'foreign'|'uniques'|'checks'|'excludes'|'rules'|'triggers'|'options'|'comment'|'sql'
 type Sql='postgres'|'mysql'
 // Lists of columns hold field ids, so renaming a field never breaks an index or key that uses it.
 // `sequences` belong to a PostgreSQL serial field. `keep` holds column details the form doesn't show, so changing something else can't lose them. `locked` is a definition the form can't express.

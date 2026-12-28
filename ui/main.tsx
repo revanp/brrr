@@ -13,6 +13,7 @@ import {Objects} from './workspace/Objects'
 import {Editor,Tabs} from './editor/Editor'
 import {TableDesigner} from './tables/TableDesigner'
 import {Results} from './results/Results'
+import {ViewDesigner} from './views/ViewDesigner'
 import {Compare} from './results/Review'
 import {Explorer} from './connections/Explorer'
 import {FirstRun} from './connections/FirstRun'
@@ -70,9 +71,9 @@ const App=observer(function App(){
  <Tool id="history" name="history" title="Query history" onClick={()=>app.modal=<History/>}/>
  <Tool id="shortcuts" name="keyboard" title="Keyboard shortcuts" onClick={()=>app.modal=<Shortcuts/>}/>
  <Tool id="diagram" name="columns" title="Schema diagram" disabled={!t||t.mongo} onClick={()=>{if(t)app.modal=<Diagram t={t}/>}}/>
- <Tool id="inspect" name="panels" title="Record inspector" disabled={!t?.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
- <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/><TableDesigner key={t.id} t={t}/></div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&(place||app.tabs.length?<main className="main design"><div className="editor-panel"><Tabs/>{place?<Objects key={[place.profile.id,place.database,place.schema].join('/')} at={place}/>:<NoTabs/>}</div></main>:<NoTabs/>)}</div>
- <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':t.stopped?'Stopped':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}><Icon name="sun"/>{prefs.theme}<Icon name="down"/></button></span></footer>
+ <Tool id="inspect" name="panels" title="Record inspector" disabled={!t||!!t.designer||!t.current?.rows?.length} onClick={()=>{if(t)t.inspect=!(t.inspect??t.mongo)}}/></div></header>}
+ <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/>{t.designer==='view'?<ViewDesigner key={t.id} t={t}/>:<TableDesigner key={t.id} t={t}/>}</div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&(place||app.tabs.length?<main className="main design"><div className="editor-panel"><Tabs/>{place?<Objects key={[place.profile.id,place.database,place.schema].join('/')} at={place}/>:<NoTabs/>}</div></main>:<NoTabs/>)}</div>
+ <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':t.stopped?'Stopped':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?t.designer==='view'?'View designer':'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}><Icon name="sun"/>{prefs.theme}<Icon name="down"/></button></span></footer>
  {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}{app.prompt}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)

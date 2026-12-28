@@ -32,6 +32,10 @@ test('table maintenance scopes names and never adds a cascading drop', () => {
   expect(pg({ kind: 'renameSchema', name: 'a"b' })).toBe('ALTER SCHEMA "app" RENAME TO "a""b";');
   expect(pg({ kind: 'renameDatabase', name: 'shop' })).toBe('ALTER DATABASE "db" RENAME TO "shop";');
   expect(pg({ kind: 'dropSchema', name: 'a"b' })).toBe('DROP SCHEMA "a""b";');
+  expect(pg({ kind: 'rename', name: 'n', view: 'materialized view' })).toBe('ALTER MATERIALIZED VIEW "app"."notes" RENAME TO "n";');
+  expect(my({ kind: 'rename', name: 'n', view: 'view' })).toBe('RENAME TABLE `db`.`notes` TO `db`.`n`;');
+  expect(() => pg({ kind: 'rename', name: 'n' })).toThrow();
+  expect(schemaStatement('sqlite', 'main', { kind: 'drop', name: 'v', schema: 'main', view: 'view' })).toBe('DROP VIEW "main"."v";');
   expect(my({ kind: 'duplicate', name: 'copy', data: false })).toBe('CREATE TABLE `db`.`copy` LIKE `db`.`notes`;');
   expect(pg({ kind: 'duplicate', name: 'copy', data: true })).toBe(
     'CREATE TABLE "app"."copy" AS SELECT * FROM "app"."notes";',
