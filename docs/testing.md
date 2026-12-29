@@ -1,6 +1,6 @@
 # Testing Brrr
 
-Run `bun install --frozen-lockfile` to install the tools and enable Husky. Run `bun run check` for lint, types, Bun tests, Rust engine tests and the production bundle. The pre-push hook runs `bun run prepush` once per push with code changes. Hooks check the local working tree. CI builds a clean checkout on branch pushes and pull requests to main, including drafts.
+Run `bun install --frozen-lockfile` to install the tools and enable Husky. Run `bun run check` for lint, types, Bun tests, Rust engine tests and the production bundle. The pre-push hook runs `bun run prepush` once per push with code changes. Hooks check the local working tree. Pushes to feature branches run lint, type checks, Bun tests and a production UI build on Linux. The full suite runs on pull requests to main (including drafts), pushes to main and version tags. This keeps each PR update to one macOS job.
 
 The main branch requires the Linux, macOS and database checks. Browser tests run inside the Linux check. Copilot review is advisory and depends on author eligibility. Packaging and releases stay on their existing triggers.
 
