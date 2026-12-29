@@ -293,6 +293,35 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(not(feature = "system-keyring"))]
+    #[tokio::test]
+    async fn session_passwords_never_reach_the_profile_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("connections.json");
+        let store = ProfileStore::load_sync(path.clone()).unwrap();
+        let input = serde_json::from_value(serde_json::json!({
+            "id": "local", "name": "Demo", "driver": "postgres",
+            "uri": "postgres://user:uri-secret@localhost/demo",
+            "settings": {"password": "db-secret", "jumpPassword": "ssh-secret"}
+        }))
+        .unwrap();
+        assert!(!store.save(input).await.unwrap().persistent);
+        assert!(store.read_config("local").await.is_some());
+        let text = std::fs::read_to_string(&path).unwrap();
+        for secret in ["uri-secret", "db-secret", "ssh-secret"] {
+            assert!(!text.contains(secret));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let reopened = ProfileStore::load_sync(path).unwrap();
+        assert_eq!(reopened.list().await.len(), 1);
+        assert!(reopened.read_config("local").await.is_none());
+    }
+
     #[test]
     fn test_redact_secrets() {
         let mut settings = serde_json::Map::new();

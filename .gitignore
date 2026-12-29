@@ -8,3 +8,6 @@ ui/*.woff*
 src-tauri/target/
 src-tauri/engine/target/
 src-tauri/gen/
+
+test-results/
+playwright-report/
