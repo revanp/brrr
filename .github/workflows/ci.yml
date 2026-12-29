@@ -3,7 +3,7 @@ name: CI
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -17,13 +17,12 @@ concurrency:
 
 jobs:
   check:
-    if: ${{ !github.event.pull_request.draft }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -53,12 +52,24 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
       - name: Check lint, types, tests, and production build
         run: bun run check
+      - name: Install Playwright browsers
+        if: matrix.os == 'ubuntu-latest'
+        run: bunx playwright install --with-deps chromium webkit firefox
+      - name: Test the workspace and compare visual baselines
+        if: matrix.os == 'ubuntu-latest'
+        id: browser
+        run: bun run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.browser.outcome == 'failure'
+        with:
+          name: playwright-failures
+          path: test-results/
+          retention-days: 7
       - name: Audit dependencies
         continue-on-error: true
         run: bun audit
 
   databases:
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:

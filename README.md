@@ -170,6 +170,6 @@ Contributions are welcome. Before opening a pull request:
    cargo check --manifest-path src-tauri/Cargo.toml
    ```
 
-   A Husky pre-commit hook also runs `lint`, `typecheck`, `test`, `cargo fmt --check`, and `tauri:test` automatically when you commit.
+   A Husky pre-commit hook also runs `lint`, `typecheck`, `test`, `cargo fmt --check`, and `tauri:test` automatically when you commit. Before pushing, Husky builds the production UI, runs Clippy and checks the Tauri shell. See [testing and coverage](docs/testing.md) for browser setup and database checks.
 5. If you changed UI or connection flows, verify manually with `bun run start`.
 6. Open a pull request against `main` and fill out the [PR template](.github/pull_request_template.md).

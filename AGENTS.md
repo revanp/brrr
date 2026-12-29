@@ -54,3 +54,10 @@
 - **Destructive DDL**: Drop table/column/index/foreign key actions must never request automatic `CASCADE` and must keep exact-name confirmation.
 - **Execution limits**: Keep query/find limits (500 rows/documents per run, 1,000 per page in table tabs), operation timeouts (30s), and CSV import limits (5 MiB, 5,000 rows, 256 columns) intact unless explicitly requested to change them. A data transfer is the exception: it has no row limit, allows 30s per batch rather than per run, and lets building an index take as long as it needs, with Stop.
 - **Release signing**: CI builds unsigned installers when `TAURI_SIGNING_PRIVATE_KEY` is absent; do not commit signing keys or hardcode updater secrets.
+
+## Bug prevention
+
+- Reproduce a bug first and add a regression test that fails before the fix when feasible. Explain any missing reproduction or test.
+- Cover success, failure and relevant boundaries. For writes, check the persisted state after a failure or cancellation.
+- Review the diff for unintended behavior changes. Keep assertions meaningful and report skipped tests and unverified behavior.
+- The pre-push hook runs `bun run prepush` for non-deletion pushes. CI also runs `bun run e2e` on Linux. See [testing and coverage](docs/testing.md) for setup, real-server checks and visual review.
