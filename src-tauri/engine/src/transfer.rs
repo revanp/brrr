@@ -217,7 +217,9 @@ async fn open_pg(
     };
     let mut config = (**base_config).clone();
     config.dbname(&place.database);
-    let client = connect_pg(&config, tls.as_ref()).await?;
+    let client = connect_pg(&config, tls.as_ref())
+        .await
+        .map_err(|e| pg_message(&e))?;
     control.arm(Stop::Postgres {
         token: client.cancel_token(),
         tls: tls.clone(),
