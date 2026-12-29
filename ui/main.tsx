@@ -37,12 +37,7 @@ function keys(e:KeyboardEvent){
  if(!(e.ctrlKey||e.metaKey))return
  const t=app.active
  switch(e.key.toLowerCase()){
- case 't':{
- if(!e.shiftKey)return
- const tab=app.closed.shift()
- if(tab?.profile.connected&&app.profiles.get(tab.profile.id)===tab.profile){app.tabs.push(tab);app.select(tab)}
- break
- }
+ case 't':if(!e.shiftKey)return;app.reopen();break
  case 'k':palette();break
  case 's':if(t&&!t.designer&&(!t.browser||t.mongo))void saveQuery(t);break
  case '.':if(!t?.running)return;void t.stop();break

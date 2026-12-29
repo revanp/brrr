@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test'
-import {clipboard,conditionsFor,paste,related} from '../ui/results/range'
-import {dialectOf,unfiltered} from '../ui/editor/statement'
+import {binary,clipboard,conditionsFor,generated,paste,related} from '../ui/results/range'
+import {dialectOf,mayWrite,statementAt,unfiltered} from '../ui/editor/statement'
 import {releaseAction} from '../shared/updates'
 import {bookmarks} from '../ui/workspace/session'
 import type {Tab} from '../ui/workspace/model'
@@ -78,4 +78,40 @@ test('SQL INSERT leaves default columns out',()=>{
  expect(sql('sqlite',[undefined,null])).toBe('INSERT INTO "t" ("a") VALUES (NULL);')
  expect(sql('sqlite',[undefined,undefined])).toBe('INSERT INTO "t" DEFAULT VALUES;')
  expect(sql('mysql',[undefined,undefined])).toBe('INSERT INTO `t` () VALUES ();')
+})
+
+test('running at the cursor takes a whole trigger or procedure',()=>{
+ const trigger='CREATE TRIGGER x AFTER INSERT ON t BEGIN DELETE FROM log WHERE id=1; UPDATE t SET a=1 WHERE id=2; END;'
+ const sql='SELECT 1; '+trigger+' SELECT 2'
+ expect(statementAt('sqlite',sql,sql.indexOf('UPDATE'))).toBe(trigger)
+ expect(statementAt('sqlite',sql,sql.indexOf('CREATE'))).toBe(trigger)
+ expect(statementAt('sqlite',sql,sql.length)).toBe('SELECT 2')
+ expect(statementAt('sqlite',sql,3)).toBe('SELECT 1;')
+ const procedure="CREATE DEFINER=`a`@`%` PROCEDURE p() BEGIN DECLARE n INT; IF n IS NULL THEN SET n=CASE WHEN 1 THEN IF(1,2,3) ELSE 4 END; END IF; WHILE n>0 DO SET n=n-1; END WHILE; UPDATE t SET a=1 WHERE id=2; END;"
+ expect(statementAt('mysql',procedure+' SELECT 1',procedure.indexOf('UPDATE'))).toBe(procedure)
+ expect(statementAt('mysql',procedure+' SELECT 1',procedure.length+5)).toBe('SELECT 1')
+ const postgres="CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;"
+ expect(statementAt('postgres',postgres,postgres.indexOf('SELECT 2'))).toBe(postgres)
+ // No END yet, so running just the UPDATE would be a surprise.
+ const open='CREATE TRIGGER x AFTER INSERT ON t BEGIN UPDATE t SET a=1 WHERE id=2; '
+ expect(statementAt('sqlite',open,open.indexOf('UPDATE'))).toBeUndefined()
+ const table='CREATE TABLE event(id int); SELECT 1'
+ expect(statementAt('mysql',table,table.length)).toBe('SELECT 1')
+})
+test('Production asks before anything that is not clearly a read',()=>{
+ for(const sql of ["REPLACE INTO users VALUES(1,'x')",'CALL purge()','RENAME TABLE a TO b','DO $$ BEGIN PERFORM f(); END $$','SELECT 1; CALL purge()','-- note\nMERGE USING x','SET GLOBAL a=1','VACUUM','SELECT * INTO copy FROM a'])expect([sql,mayWrite('mysql',sql)]).toEqual([sql,true])
+ for(const sql of ["SELECT replace(a,'b','c') FROM t",'/* call */ SHOW TABLES','WITH a AS (SELECT 1) SELECT * FROM a','(SELECT 1) UNION (SELECT 2)','EXPLAIN SELECT 1;',''])expect([sql,mayWrite('mysql',sql)]).toEqual([sql,false])
+})
+test('an expression default is not a generated column',()=>{
+ for(const extra of ['DEFAULT_GENERATED','DEFAULT_GENERATED on update CURRENT_TIMESTAMP','auto_increment','identity (by default)',null])expect(generated(extra)).toBe(false)
+ for(const extra of ['VIRTUAL GENERATED','STORED GENERATED','generated (stored)','identity (always)'])expect(generated(extra)).toBe(true)
+})
+test('binary data is never copied as the text that stands for it',()=>{
+ const insert=(driver:'sqlite'|'mysql',type:string,value:string)=>clipboard('SQL INSERT',['a'],[[value]],driver,'t',undefined,[type])
+ expect(insert('sqlite','blob',"X'AABB'")).toBe('INSERT INTO "t" ("a") VALUES (X\'AABB\');')
+ expect(()=>insert('sqlite','text',"X'AABB'")).toThrow('binary')
+ expect(()=>insert('mysql','varbinary','a\uFFFD')).toThrow('binary')
+ expect(insert('mysql','blob','plain')).toContain("'plain'")
+ expect(binary('mysql','varchar','\uFFFD')).toBe(false)
+ expect(binary('postgres','bytea',"X'AA'")).toBe(false)
 })

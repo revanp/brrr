@@ -1,7 +1,7 @@
 import { ask,get } from '../api'
 import { app,type Tab } from '../workspace/model'
 import { writeProblem } from '../results/data'
-import { unfiltered } from './statement'
+import { mayWrite,unfiltered } from './statement'
 
 export async function run(t:Tab,query:string){
  query=query.trim()
@@ -9,7 +9,7 @@ export async function run(t:Tab,query:string){
  if(!query)return app.toast('Enter a query first.')
  if(!t.mongo){
  const broad=unfiltered(t.profile.driver,query)
- const production=t.profile.safety.environment==='Production'&&/\b(drop|delete|truncate|alter|update|insert|create|grant|revoke)\b/i.test(query)
+ const production=t.profile.safety.environment==='Production'&&mayWrite(t.profile.driver,query)
  if((broad||production)&&!await ask((broad?'UPDATE or DELETE without WHERE. ':'')+'Run on '+t.profile.title+' / '+t.database+'?'))return
  }
  if(t.operation==='command'&&(!await ask('Execute this MongoDB command on '+t.profile.title+' / '+t.database+'?')||t.loading))return

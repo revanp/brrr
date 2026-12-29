@@ -76,13 +76,22 @@ impl Server {
         self.execute(req).await
     }
 
-    pub async fn handle(&self, req: Request) -> Result<Value, String> {
+    pub async fn handle(&self, mut req: Request) -> Result<Value, String> {
         if !matches!(
             req.action.as_str(),
             "test" | "connect" | "disconnect" | "cancel"
         ) && self.read_only(&req.connection).await?
         {
-            return self.restricted(req, true).await;
+            // The app reads catalogs with SQL of its own, which `restricted` is too strict for.
+            // The editor sends "run" and agents never get here.
+            return match req.action.as_str() {
+                "query" => {
+                    req.action = "catalog".into();
+                    self.execute(req).await
+                }
+                "command" if is_catalog_command(&req.query) => self.execute(req).await,
+                _ => self.restricted(req, true).await,
+            };
         }
         self.execute(req).await
     }
@@ -230,6 +239,9 @@ impl Server {
             _ => {}
         }
 
+        if req.action == "catalog" && !is_catalog_read(&req.query) {
+            return Err("Read-only access. Operation not permitted.".into());
+        }
         let conn = self.connection(&req.connection).await?;
 
         match conn.as_ref() {
@@ -259,9 +271,19 @@ impl Server {
                     tls: tls.clone(),
                 });
                 if req.action.starts_with("safe") {
-                    let q = req.query.trim().trim_end_matches(';');
+                    let mut q = req.query.trim().trim_end_matches(';');
+                    let mut explain = req.action == "safeExplain";
+                    if let Some((word, rest)) = q.split_once(char::is_whitespace) {
+                        if word.eq_ignore_ascii_case("explain") {
+                            explain = true;
+                            q = rest.trim_start();
+                        }
+                    }
                     if !is_plain_read(q)
-                        || !q.to_ascii_lowercase().starts_with("select ")
+                        || !q
+                            .split(char::is_whitespace)
+                            .next()
+                            .is_some_and(|word| word.eq_ignore_ascii_case("select"))
                         || q.contains("--")
                         || q.contains("/*")
                         || q.contains([':', '$', '[', ']'])
@@ -272,7 +294,7 @@ impl Server {
                         .batch_execute("BEGIN READ ONLY")
                         .await
                         .map_err(|e| pg_message(&e))?;
-                    let text = if req.action == "safeExplain" {
+                    let text = if explain {
                         format!("EXPLAIN {q}")
                     } else {
                         q.to_owned()
@@ -285,7 +307,7 @@ impl Server {
                         json!(primary(rows))
                     });
                 }
-                if req.action == "preview" {
+                if matches!(req.action.as_str(), "preview" | "catalog") {
                     client
                         .batch_execute("BEGIN READ ONLY")
                         .await
@@ -294,7 +316,8 @@ impl Server {
                 handle_postgres(&client, &req, control).await
             }
             Connection::Mysql { .. } | Connection::Mongo { .. }
-                if req.action.starts_with("safe") =>
+                if req.action.starts_with("safe")
+                    || req.action == "catalog" && matches!(*conn, Connection::Mongo { .. }) =>
             {
                 Err("Read-only mode supports table browsing only for this driver.".into())
             }
@@ -305,7 +328,8 @@ impl Server {
                 tokio::task::spawn_blocking(move || {
                     sqlite::handle(
                         &path,
-                        req.action.starts_with("safe") || req.action == "preview",
+                        req.action.starts_with("safe")
+                            || matches!(req.action.as_str(), "preview" | "catalog"),
                         &req,
                         &control,
                     )
@@ -364,7 +388,9 @@ async fn handle_postgres(
         "preview" => {
             let columns = pg_columns(client, req).await?;
             let page = plan_page("postgres", req, &columns)?;
-            let types = pg_types(client, &page.query).await;
+            let types = pg_types(client, &page.query)
+                .await
+                .map_err(|e| control.pg_error(&e))?;
             let mut query = page.query;
             if !page.args.is_empty() {
                 // Only the extended protocol binds values, and only the simple one returns text.
@@ -384,7 +410,7 @@ async fn handle_postgres(
             // The LIMIT already ends it, so there is nothing to cut short.
             let size = page_size(req)?;
             Ok(json!(primary(
-                pg_run(client, &query, types, false, size, control).await?
+                pg_run(client, &query, Some(types), false, size, control).await?
             )))
         }
         "structure" => {
@@ -540,6 +566,15 @@ async fn handle_postgres(
             }
             result
         }
+        "catalog" => {
+            // Preparing refuses a second statement, which could end the read-only transaction.
+            pg_types(client, &req.query)
+                .await
+                .map_err(|e| control.pg_error(&e))?;
+            Ok(json!(primary(
+                pg_run(client, &req.query, None, false, ROW_LIMIT, control).await?
+            )))
+        }
         "query" => Ok(json!(primary(
             pg_run(
                 client,
@@ -552,7 +587,8 @@ async fn handle_postgres(
             .await?
         ))),
         "run" => {
-            let types = pg_types(client, &req.query).await;
+            // Mistakes are reported when it runs, and several statements can't be prepared.
+            let types = pg_types(client, &req.query).await.ok();
             Ok(json!(
                 pg_run(
                     client,
@@ -602,20 +638,18 @@ async fn pg_columns(client: &PgClient, req: &Request) -> Result<Vec<Column>, Str
 }
 
 /// The text protocol leaves out column types, so they come from preparing the query.
-/// That only works for a single statement; mistakes in it are reported when it runs.
-async fn pg_types(client: &PgClient, query: &str) -> Option<Vec<String>> {
-    let statement = client.prepare(query).await.ok()?;
+/// That only works for a single statement.
+async fn pg_types(client: &PgClient, query: &str) -> Result<Vec<String>, tokio_postgres::Error> {
+    let statement = client.prepare(query).await?;
     let name = |ty: &Type| match ty.kind() {
         Kind::Array(item) => format!("{}[]", item.name()),
         _ => ty.name().to_string(),
     };
-    Some(
-        statement
-            .columns()
-            .iter()
-            .map(|c| name(c.type_()))
-            .collect(),
-    )
+    Ok(statement
+        .columns()
+        .iter()
+        .map(|c| name(c.type_()))
+        .collect())
 }
 
 /// Returns one result per statement, each holding up to `limit` rows.
@@ -808,28 +842,32 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
             conn.query_drop("START TRANSACTION READ ONLY")
                 .await
                 .map_err(|e| e.to_string())?;
-            let columns = mysql_columns(&mut conn, req).await?;
-            let page = plan_page("mysql", req, &columns)?;
-            let mut query = page.query;
-            if !page.args.is_empty() {
-                // Prepared this way, values are bound and rows still come back as text.
-                let names: Vec<String> =
-                    (0..page.args.len()).map(|i| format!("@brrr_{i}")).collect();
-                let set: String = names.iter().map(|name| format!(", {name} = ?")).collect();
-                let mut params = vec![MysqlValue::from(query)];
-                params.extend(page.args.iter().map(json_to_mysql_param));
-                conn.exec_drop(format!("SET @brrr_page = ?{set}"), params)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                conn.query_drop("PREPARE brrr_page FROM @brrr_page")
-                    .await
-                    .map_err(|e| e.to_string())?;
-                query = format!("EXECUTE brrr_page USING {}", names.join(", "));
+            let found = async {
+                let columns = mysql_columns(&mut conn, req).await?;
+                let page = plan_page("mysql", req, &columns)?;
+                let mut query = page.query;
+                if !page.args.is_empty() {
+                    // Prepared this way, values are bound and rows still come back as text.
+                    let names: Vec<String> =
+                        (0..page.args.len()).map(|i| format!("@brrr_{i}")).collect();
+                    let set: String = names.iter().map(|name| format!(", {name} = ?")).collect();
+                    let mut params = vec![MysqlValue::from(query)];
+                    params.extend(page.args.iter().map(json_to_mysql_param));
+                    conn.exec_drop(format!("SET @brrr_page = ?{set}"), params)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    conn.query_drop("PREPARE brrr_page FROM @brrr_page")
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    query = format!("EXECUTE brrr_page USING {}", names.join(", "));
+                }
+                let size = page_size(req)?;
+                mysql_run(&mut conn, &query, false, size, control).await
             }
-            let size = page_size(req)?;
-            Ok(json!(primary(
-                mysql_run(&mut conn, &query, false, size, control).await?
-            )))
+            .await;
+            // The pool only ends transactions it started itself.
+            let _ = conn.query_drop("ROLLBACK").await;
+            Ok(json!(primary(found?)))
         }
         "structure" => {
             let sql = r#"SELECT
@@ -950,6 +988,21 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
                 Ok(Value::Null)
             }
         }
+        "catalog" => {
+            mysql_begin(&mut conn, &req.database, control).await?;
+            conn.query_drop("START TRANSACTION READ ONLY")
+                .await
+                .map_err(|e| e.to_string())?;
+            let found = async {
+                // Preparing refuses a second statement, which could end the read-only transaction.
+                let statement = conn.prep(&req.query).await.map_err(|e| e.to_string())?;
+                let _ = conn.close(statement).await;
+                mysql_run(&mut conn, &req.query, false, ROW_LIMIT, control).await
+            }
+            .await;
+            let _ = conn.query_drop("ROLLBACK").await;
+            Ok(json!(primary(found?)))
+        }
         "query" | "run" => {
             mysql_begin(&mut conn, &req.database, control).await?;
             let results = mysql_run(
@@ -969,6 +1022,23 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
         "command" => Err("select a MongoDB database first".to_string()),
         _ => Err("unknown operation".to_string()),
     }
+}
+
+/// Whether the app's own query only reads. The read-only transaction it runs in refuses the rest.
+fn is_catalog_read(query: &str) -> bool {
+    let word = query.split_whitespace().next().unwrap_or_default();
+    word.eq_ignore_ascii_case("select") || word.eq_ignore_ascii_case("show")
+}
+
+fn is_catalog_command(query: &str) -> bool {
+    parse_extjson_doc(query).is_ok_and(|command| {
+        matches!(
+            command.keys().next().map(String::as_str),
+            Some(
+                "buildInfo" | "listCollections" | "listIndexes" | "usersInfo" | "connectionStatus"
+            )
+        )
+    })
 }
 
 async fn mysql_columns(conn: &mut impl Queryable, req: &Request) -> Result<Vec<Column>, String> {

@@ -1,6 +1,6 @@
 import {app,type Draft} from '../workspace/model'
 import {get,message} from '../api'
-import {clipboard,paste,related} from './range'
+import {binary,clipboard,generated,paste,related} from './range'
 import {JsonCell} from './JsonCell'
 import {Related} from './Related'
 import type {Action} from '../connections/Explorer'
@@ -50,15 +50,15 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  }
  const selected=between(rows,focusRow,anchor?.[0]??focusRow),columns=between(visible,focusColumn,anchor?.[1]??focusColumn)
  function stage(next:Draft){
- if(info.length&&t?.result){
- const generated=info.filter(row=>/generated|identity \(always\)/i.test(String(row[5]))).map(row=>String(row[0]))
- if(generated.length&&edits(t.result,next).some(change=>generated.some(c=>Object.hasOwn(change.values,c))))return app.toast('Generated columns cannot be edited.')
- }
- if(t?.editable&&t.result)t.stage(edits(t.result,next).length?next:undefined)
+ if(!t?.editable||!t.result)return
+ const changes=edits(t.result,next),computed=info.filter(row=>generated(row[5])).map(row=>String(row[0]))
+ if(changes.some(change=>computed.some(c=>Object.hasOwn(change.values,c))))return app.toast('Generated columns cannot be edited.')
+ if(changes.some(change=>Object.entries(change.values).some(([c,v])=>binary(t.profile.driver,data.types?.[data.columns.indexOf(c)]??'',v))))return app.toast('Binary values can’t be copied or edited here. Use a query or Transfer data.')
+ t.stage(changes.length?next:undefined)
  }
  function copy(format:string){
  if(!t)return
- const text=clipboard(format,columns.map(c=>data.columns[c]),selected.map(r=>columns.map(c=>data.rows[r][c])),t.profile.driver,t.object?.name??'result',t.object?.schema)
+ const text=clipboard(format,columns.map(c=>data.columns[c]),selected.map(r=>columns.map(c=>data.rows[r][c])),t.profile.driver,t.object?.name??'result',t.object?.schema,columns.map(c=>data.types?.[c]??''))
  return navigator.clipboard.writeText(text)
  }
  function actions():Action[]{
@@ -77,7 +77,7 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  if(info.length!==data.columns.length)return app.toast('Column metadata unavailable.')
  const row=data.rows[focusRow].map((v,c)=>{
  const field=info.find(f=>f[0]===data.columns[c])
- return !field||/PK|PRI/.test(String(field[2]))||/generated|auto_increment|identity/i.test(String(field[5]))?undefined:v})
+ return !field||/PK|PRI/.test(String(field[2]))||generated(field[5])||/auto_increment|identity/i.test(String(field[5]))?undefined:v})
  stage({...data,rows:[...data.rows,row]});t.index=data.rows.length;select(undefined)
  }])
  if(focusRow>=t.result!.rows.length)menu.unshift(['Use default',()=>stage({...data,rows:data.rows.with(focusRow,data.rows[focusRow].with(focusColumn,undefined))})])

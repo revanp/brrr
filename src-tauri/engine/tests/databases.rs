@@ -1008,3 +1008,129 @@ async fn read_grants_and_related_rows() {
         );
     }
 }
+
+/// The same server through a profile that is marked read-only.
+async fn read_only(driver: &str) -> (tempfile::TempDir, Db) {
+    let open = Db::open(driver).await;
+    let folder = tempfile::tempdir().unwrap();
+    let profiles = folder.path().join("connections.json");
+    std::fs::write(&profiles, json!([{"id":"test","name":"Example","driver":driver,"safety":{"environment":"","readOnly":true}}]).to_string()).unwrap();
+    let server = Server::with_profiles(Arc::new(
+        brrr_engine::ProfileStore::load_sync(profiles).unwrap(),
+    ));
+    let (variable, default) = match driver {
+        "postgres" => (
+            "BRRR_TEST_POSTGRES",
+            "postgresql://postgres:brrr@127.0.0.1:55432/postgres",
+        ),
+        "mysql" => ("BRRR_TEST_MYSQL", "mysql://root:brrr@127.0.0.1:53306/brrr"),
+        _ => ("BRRR_TEST_MONGO", "mongodb://127.0.0.1:57017"),
+    };
+    let db = Db {
+        server: Arc::new(server),
+        ..open
+    };
+    db.send(json!({"action":"connect","driver":driver,"uri":std::env::var(variable).unwrap_or(default.into())})).await.unwrap();
+    (folder, db)
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn read_only_profiles_still_answer_catalog_queries() {
+    for (driver, reads) in [
+        ("postgres", vec![
+            "SELECT coalesce(json_agg(nspname ORDER BY nspname),'[]') FROM pg_namespace WHERE nspname !~ '^pg_'",
+            "SHOW server_version",
+        ]),
+        ("mysql", vec!["SHOW CREATE TABLE brrr.catalog_mysql", "SHOW GRANTS", "SELECT version()"]),
+    ] {
+        let open = Db::open(driver).await;
+        let table = format!("catalog_{driver}");
+        open.run(&format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table}(id int); INSERT INTO {table} VALUES(1)")).await.unwrap();
+        let (_folder, db) = read_only(driver).await;
+        for query in reads {
+            let found = db.send(json!({"action":"query","query":query})).await;
+            assert!(!found.unwrap()["rows"].as_array().unwrap().is_empty(), "{query}");
+        }
+        for query in [
+            format!("DROP TABLE {table}"),
+            format!("DELETE FROM {table}"),
+            format!("SELECT 1; DELETE FROM {table}"),
+            format!("SELECT 1; COMMIT; DELETE FROM {table}"),
+        ] {
+            assert!(db.send(json!({"action":"query","query":query})).await.is_err(), "{query}");
+        }
+        // Agents and the editor don't get these functions.
+        let request = db.request(json!({"action":"query","query":"SELECT version()"}));
+        assert!(db.server.restricted(request, true).await.is_err());
+        assert_eq!(open.run(&format!("SELECT id FROM {table}")).await.unwrap()[0]["rows"], json!([["1"]]));
+    }
+    let (_folder, db) = read_only("mongo").await;
+    let command = |command: Value| json!({"action":"command","query":command.to_string()});
+    db.send(command(json!({"listCollections":1})))
+        .await
+        .unwrap();
+    assert!(db
+        .send(command(json!({"insert":"catalog","documents":[{"a":1}]})))
+        .await
+        .is_err());
+    assert!(db
+        .send(json!({"action":"query","object":"catalog","query":"{}"}))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn read_only_postgres_takes_formatted_and_explained_reads() {
+    let (_folder, db) = read_only("postgres").await;
+    for query in [
+        "SELECT\n  relname\nFROM\n  pg_class",
+        "select\trelname from pg_class;",
+    ] {
+        assert!(db.run(query).await.is_ok(), "{query}");
+    }
+    let plan = db
+        .run("EXPLAIN SELECT\n relname FROM pg_class")
+        .await
+        .unwrap();
+    assert!(plan[0]["rows"][0][0].as_str().unwrap().contains("Seq Scan"));
+    for query in [
+        "EXPLAIN ANALYZE SELECT relname FROM pg_class",
+        "EXPLAIN (ANALYZE) SELECT relname FROM pg_class",
+        "EXPLAIN DELETE FROM pg_class",
+        "selection",
+    ] {
+        assert!(db.run(query).await.is_err(), "{query}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn a_failed_page_says_what_is_wrong() {
+    let db = Db::open("postgres").await;
+    db.run("DROP TABLE IF EXISTS unsortable; CREATE TABLE unsortable(data json)")
+        .await
+        .unwrap();
+    let error = db.send(json!({"action":"preview","object":"unsortable","order":{"column":"data","descending":false}})).await.unwrap_err();
+    assert!(error.contains("ordering operator"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn browsing_mysql_leaves_no_transaction_open() {
+    let mut db = Db::open("mysql").await;
+    db.run("DROP TABLE IF EXISTS browsed; CREATE TABLE browsed(id int PRIMARY KEY, a int); INSERT INTO browsed VALUES(1,1)").await.unwrap();
+    let uri =
+        std::env::var("BRRR_TEST_MYSQL").unwrap_or("mysql://root:brrr@127.0.0.1:53306/brrr".into());
+    db.server = Arc::new(Server::new());
+    db.send(json!({"action":"connect","driver":"mysql","uri":format!("{uri}?reset_connection=false&pool_min=1&pool_max=1")})).await.unwrap();
+    for object in ["browsed", "gone"] {
+        let _ = db.send(json!({"action":"preview","object":object})).await;
+        db.run("UPDATE browsed SET a=a+1 WHERE id=1").await.unwrap();
+    }
+    assert_eq!(
+        db.run("SELECT a FROM browsed").await.unwrap()[0]["rows"],
+        json!([["3"]])
+    );
+}

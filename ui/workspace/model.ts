@@ -186,7 +186,7 @@ export class Tab{
  async save(name:string,replace=false){
  const {body,content,database,profile:p}=this
  if(!api||!await api.saveQuery(p.id,{database,name},body,replace))return false
- for(const t of app.tabsOf(p,{database,name}))if(t!==this)t.unlink()
+ for(const t of app.linked(p,{database,name}))if(t!==this)t.unlink()
  this.saved=this.label=name;this.stored=body;this.clean=content
  await p.loadQueries()
  return true
@@ -261,26 +261,37 @@ class Workspace{
  async restore(p:Connection){
  const items=this.pending.filter(x=>x.profile===p.id)
  this.pending=this.pending.filter(x=>x.profile!==p.id)
- let active:Tab|undefined
+ let active:Tab|undefined,last=this.active,chosen:{tab?:Tab}|undefined
+ // Loading takes a while, so the user may have gone to another tab in the meantime.
+ const notice=()=>{if(this.active!==last){chosen={tab:this.active};last=this.active}}
  for(const item of items){
  const db=item.database
  if(!p.databases.includes(db))continue
  try{
  if(!p.objects.has(db))await p.load(db)
+ let tab:Tab
  if(item.saved){
- await this.openQuery(p,{name:item.saved,database:db},item.cursor)
+ if(this.tabsOf(p,{name:item.saved,database:db}).length)continue
+ const text=await api!.readQuery(p.id,{name:item.saved,database:db})
+ notice()
+ tab=this.showQuery(p,{name:item.saved,database:db},text,item.cursor)
+ last=this.active
  }else{
  const entity=p.objects.get(db)?.find(o=>same(o,item.item))
  if(!entity)continue
- const tab=this.add(p,db,entity,undefined,entity.name,true)
- tab.size=item.size
+ notice()
+ tab=this.add(p,db,entity,undefined,entity.name,true)
+ last=tab;tab.size=item.size
  await tab.preview(item.offset)
  }
- const tab=this.active
- if(tab){tab.pinned=item.pinned;tab.cursor=item.cursor;if(item.active)active=tab}
+ tab.pinned=item.pinned;tab.cursor=item.cursor
+ if(item.active)active=tab
  }catch{this.toast('Could not restore a tab on '+p.title)}
  }
- if(active)this.select(active)
+ notice()
+ if(!chosen){if(active)this.select(active)}
+ else if(chosen.tab)this.select(chosen.tab)
+ else this.active=undefined
  }
  // Without an active tab, the Objects tab is showing.
  active?:Tab
@@ -379,25 +390,38 @@ class Workspace{
  if(at)return this.add(at.profile,at.database,t?.profile===at.profile&&t.database===at.database?t.object:undefined,text,label)
  }
  tabsOf(p:Connection,{database,name}:SavedQuery){return this.tabs.filter(t=>t.profile===p&&t.database===database&&t.saved===name)}
- async openQuery(p:Connection,query:SavedQuery,cursor=-1){
- const {database,name}=query,[open]=this.tabsOf(p,query)
+ // Closed tabs can come back, so they have to follow what happens to their query.
+ linked(p:Connection,{database,name}:SavedQuery){return [...this.tabs,...this.closed].filter(t=>t.profile===p&&t.database===database&&t.saved===name)}
+ reopen(){
+ const tab=this.closed.shift()
+ if(!tab?.profile.connected||this.profiles.get(tab.profile.id)!==tab.profile)return
+ const open=tab.saved!==undefined&&!tab.dirty&&this.tabsOf(tab.profile,{database:tab.database,name:tab.saved})[0]
  if(open)return this.select(open)
- const text=await api!.readQuery(p.id,query),find=p.driver==='mongo'?unpackFind(text):undefined
+ this.tabs.push(tab);this.select(tab)
+ }
+ async openQuery(p:Connection,query:SavedQuery){
+ const [open]=this.tabsOf(p,query)
+ if(open)this.select(open)
+ else this.showQuery(p,query,await api!.readQuery(p.id,query))
+ }
+ private showQuery(p:Connection,query:SavedQuery,text:string,cursor=-1){
+ const {database,name}=query,find=p.driver==='mongo'?unpackFind(text):undefined
  const item=find&&(p.objects.get(database)?.find(o=>o.name===find.collection)??{name:find.collection,schema:'',kind:'collection'})
  const t=this.add(p,database,item,find?find.filter:text,name)
  if(find){t.sort=find.sort;t.limit=find.limit}else if(t.mongo)t.operation='command'
  t.cursor=cursor;t.saved=name;t.stored=t.body
+ return t
  }
  async renameQuery(p:Connection,query:SavedQuery,to:string){
  await api!.renameQuery(p.id,query,to)
- for(const t of this.tabsOf(p,query))t.saved=t.label=to
+ for(const t of this.linked(p,query))t.saved=t.label=to
  await p.loadQueries()
  }
  async removeQuery(p:Connection,query:SavedQuery){
  const tabs=this.tabsOf(p,query)
  if(!await ask('Delete the saved query '+query.name+'? This can’t be undone.'+(tabs.length?' Its open tab stays, unsaved.':'')))return
  await api!.removeQuery(p.id,query)
- tabs.forEach(t=>t.unlink())
+ this.linked(p,query).forEach(t=>t.unlink())
  await p.loadQueries()
  }
  remove(list:Tab[]){

@@ -17,11 +17,12 @@ const test=base.extend<{app:Page}>({
    })
    await page.addInitScript(()=>{
     let profile:Record<string,unknown>
+    const queries=new Map<string,string>()
     let safety={environment:'',readOnly:false}
     const callbacks:((event:unknown)=>void)[]=[],opened:unknown[]=[]
-    Object.assign(window,{opened,listeners:{},__TAURI_INTERNALS__:{
+    Object.assign(window,{opened,queries,listeners:{},__TAURI_INTERNALS__:{
      transformCallback:(callback:(event:unknown)=>void)=>callbacks.push(callback)-1,
-     async invoke(command:string,args:{event:string,handler:number,change?:typeof safety,profile:Record<string,unknown>,req:{action:string}}){
+     async invoke(command:string,args:{name:string,text:string,replace:boolean,event:string,handler:number,change?:typeof safety,profile:Record<string,unknown>,req:{action:string}}){
       switch(command){
        case 'profiles_list':{
         const saved=sessionStorage.getItem('testProfile')
@@ -29,7 +30,9 @@ const test=base.extend<{app:Page}>({
         profile={...JSON.parse(saved),uri:'',settings:{file:'demo.db'}}
         return [profile]
        }
-       case 'queries_list':return []
+       case 'queries_list':return [...queries.keys()].map(name=>({database:'main',name}))
+       case 'queries_read':return queries.get(args.name)
+       case 'queries_save':if(queries.has(args.name)&&!args.replace)return false;queries.set(args.name,args.text);return true
        case 'profiles_save':profile=args.profile;sessionStorage.setItem('testProfile',JSON.stringify({id:profile.id,name:profile.name,driver:profile.driver}));return {persistent:true}
        case 'profile_safety':if(args.change)safety=args.change;return safety
        case 'plugin:event|listen':Object.assign((window as unknown as {listeners:object}).listeners,{[args.event]:callbacks[args.handler]});return 1
@@ -296,4 +299,83 @@ test('an agent only hears that something opened when it did',async({app})=>{
  await ask({run:'4',tool:'open_diagram'})
  await expect.poll(opened).toContainEqual({run:'4',ok:false})
  await expect(app.locator('.query-tab')).toHaveCount(2)
+})
+
+test('reopening an old tab of a saved query cannot overwrite the newer one',async({app})=>{
+ await connect(app)
+ const editor=app.locator('.cm-content').first(),stored=()=>app.evaluate(()=>(window as unknown as {queries:Map<string,string>}).queries.get('report'))
+ await app.locator('#newQuery').click()
+ await editor.fill('SELECT 1')
+ await app.keyboard.press('Control+s')
+ await app.locator('#save-query input[name=name]').fill('report')
+ await app.locator('#save-named').click()
+ await expect.poll(stored).toBe('SELECT 1')
+ await app.getByRole('button',{name:'Close report'}).click()
+ await app.getByText('Queries',{exact:true}).first().click()
+ await app.locator('.tree-row').filter({hasText:'report'}).click()
+ await expect(editor).toHaveText('SELECT 1')
+ await editor.fill('SELECT 2')
+ await app.keyboard.press('Control+s')
+ await expect.poll(stored).toBe('SELECT 2')
+ await app.keyboard.press('Control+Shift+t')
+ await expect(app.locator('.query-tab').filter({hasText:'report'})).toHaveCount(2)
+ await expect(editor).toHaveText('SELECT 1')
+ await editor.fill('SELECT 3')
+ await app.keyboard.press('Control+s')
+ await expect(app.locator('#save-query')).toBeVisible()
+ expect(await stored()).toBe('SELECT 2')
+})
+test('a tab chosen during restore keeps its own state',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await app.evaluate(()=>{
+ const profile=JSON.parse(sessionStorage.getItem('testProfile')!)
+ const mark=(name:string,active:boolean)=>({profile:profile.id,database:'main',item:{name,schema:'main',kind:'BASE TABLE'},size:50,offset:0,pinned:active,active,cursor:0})
+ localStorage.setItem('restore','1')
+ localStorage.setItem('session',JSON.stringify([mark('authors',false),mark('notes',true)]))
+ })
+ await app.reload()
+ await app.evaluate(()=>{
+ const target=window as unknown as {requestEngine:(req:{action:string,object?:string})=>Promise<unknown>;go:()=>void},send=target.requestEngine
+ const gate=new Promise<void>(open=>target.go=open)
+ target.requestEngine=async req=>{if(req.action==='preview'&&req.object==='notes')await gate;return send(req)}
+ })
+ await app.locator('.tree-profile .tree-row').first().click()
+ const authors=app.locator('.query-tab').filter({hasText:'authors'}),notes=app.locator('.query-tab').filter({hasText:'notes'})
+ await expect(notes).toHaveClass(/active/)
+ await authors.getByRole('tab').click()
+ await app.evaluate(()=>(window as unknown as {go:()=>void}).go())
+ await expect(notes.getByTitle('Unpin tab')).toBeVisible()
+ await expect(authors.getByTitle('Pin tab',{exact:true})).toBeVisible()
+ await expect(authors).toHaveClass(/active/)
+})
+test('duplicating a row refuses to turn a BLOB into text',async({app})=>{
+ await connect(app)
+ await app.locator('#newQuery').click()
+ await app.locator('.cm-content').first().fill("CREATE TABLE files(id INTEGER PRIMARY KEY,data BLOB); INSERT INTO files VALUES(1,X'AABB')")
+ await app.locator('#run').click()
+ await expect(app.locator('#output')).toContainText('1')
+ await app.getByRole('button',{name:/^Refresh/}).first().click()
+ await app.getByRole('tab',{name:'Objects'}).click()
+ await app.locator('.objects-row').filter({hasText:'files'}).dblclick()
+ const cell=app.locator('#output tbody td').nth(2)
+ await expect(cell).toHaveText("X'AABB'")
+ await cell.click({button:'right'})
+ await app.getByRole('button',{name:'Duplicate row'}).click()
+ await expect(app.locator('#toast')).toContainText('Binary values')
+ await expect(app.locator('#output tbody tr')).toHaveCount(1)
+})
+test('the statement shortcut runs a whole trigger, not a part of it',async({app})=>{
+ await connect(app)
+ await app.locator('#newQuery').click()
+ const editor=app.locator('.cm-content').first()
+ await editor.fill("CREATE TRIGGER shout AFTER INSERT ON authors BEGIN UPDATE notes SET body='changed' WHERE 1; END;")
+ await editor.press('End')
+ for(let i=0;i<12;i++)await editor.press('ArrowLeft')
+ await editor.press('Control+Shift+Enter')
+ await expect(app.locator('#run')).toBeVisible()
+ await editor.fill("SELECT body,(SELECT name FROM sqlite_schema WHERE type='trigger') FROM notes")
+ await app.locator('#run').click()
+ await expect(app.locator('#output')).toContainText('shout')
+ await expect(app.locator('#output')).toContainText('winter')
 })

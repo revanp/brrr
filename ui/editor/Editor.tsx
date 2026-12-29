@@ -11,7 +11,7 @@ import {
   drawSelection,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { ensureSyntaxTree,HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { acceptCompletion, autocompletion } from '@codemirror/autocomplete';
 import { json } from '@codemirror/lang-json';
@@ -76,10 +76,9 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
             if(tab.mongo||tab.designer)return false
             const {from,to}=state.selection.main
             if(from!==to){execute(state);return true}
-            const root=ensureSyntaxTree(state,state.doc.length,100)?.topNode
-            const statement=root?.getChildren('Statement').find(node=>node.from<=from&&node.to>=from)
-            if(statement)void run(tab,state.sliceDoc(statement.from,statement.to))
-            else app.toast('Place the cursor inside a SQL statement.')
+            const statement=statementAt(tab.profile.driver,state.doc.toString(),from)
+            if(statement)void run(tab,statement)
+            else app.toast('Place the cursor inside a complete SQL statement, or select what to run.')
             return true
           },
         },
@@ -113,6 +112,7 @@ import {ask,get,mac,message} from '../api'
 import {schemasIn,sqlSupport,type Known} from './complete'
 import {indent} from './json'
 import {run} from './run'
+import {statementAt} from './statement'
 import {leave,saveQuery} from '../workspace/Leave'
 
 function updatePosition(t:Tab,s:EditorState){

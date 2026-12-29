@@ -2,6 +2,15 @@ import Papa from 'papaparse'
 import type {Condition,Driver,Result} from '../../shared/api'
 import {display,record} from './data'
 
+/** Columns the server fills in by itself. MySQL's DEFAULT_GENERATED only means the default is an expression. */
+export const generated=(extra:unknown)=>/generated \(|(?:virtual|stored) generated|identity \(always\)/i.test(String(extra))
+/** Whether this text only stands for binary data, so saving it would store something else. */
+export function binary(driver:Driver,type:string,value:unknown){
+ if(typeof value!=='string')return false
+ // The engine shows a SQLite BLOB as X'AABB', in a column of any type, and MySQL bytes that aren't text with replacement characters.
+ return driver==='sqlite'?/^X'(?:[\dA-F]{2})*'$/.test(value):driver==='mysql'&&/blob|binary|^(bit|geometry|vector)/i.test(type)&&value.includes('\uFFFD')
+}
+
 // Spreadsheets need plain text, which can’t tell NULL or DEFAULT from an empty string, so the last copy is kept here.
 let copied:{text:string;rows:unknown[][]}|undefined
 // Some systems change line endings on the clipboard.
@@ -26,21 +35,25 @@ export function paste(text:string,data:Result,rows:number[],columns:number[],rem
  return {...data,rows:next}
 }
 
-export function clipboard(format:string,columns:string[],rows:unknown[][],driver:Driver,table:string,schema?:string){
+export function clipboard(format:string,columns:string[],rows:unknown[][],driver:Driver,table:string,schema?:string,types:string[]=[]){
  if(format==='JSON')return JSON.stringify(rows.map(row=>record(columns,row)),null,2)
  if(format==='SQL INSERT'){
  const mark=driver==='mysql'?'\x60':'"'
  const quote=(s:string)=>mark+s.replaceAll(mark,mark+mark)+mark
  const target=[schema,table].filter((s):s is string=>!!s).map(quote).join('.')
- const literal=(v:unknown)=>{
+ const literal=(v:unknown,type:string)=>{
  if(v===null)return 'NULL'
  const value=display(v)
+ if(binary(driver,type,v)){
+ if(driver==='sqlite'&&/^$|blob/i.test(type))return value
+ throw Error('Use Transfer data for binary values.')
+ }
  if(value.includes('\0')||driver==='mysql'&&value.includes('\\'))throw Error('Use Transfer data for binary values or MySQL backslashes.')
  return "'"+value.replaceAll("'","''")+"'"
  }
  return rows.map(row=>{
  // SQLite has no DEFAULT keyword for a value, so such a column is left out.
- const given=columns.flatMap((c,i)=>row[i]===undefined?[]:[[quote(c),literal(row[i])]])
+ const given=columns.flatMap((c,i)=>row[i]===undefined?[]:[[quote(c),literal(row[i],types[i]??'')]])
  if(!given.length)return 'INSERT INTO '+target+(driver==='mysql'?' () VALUES ();':' DEFAULT VALUES;')
  return 'INSERT INTO '+target+' ('+given.map(g=>g[0]).join(', ')+') VALUES ('+given.map(g=>g[1]).join(', ')+');'
  }).join('\n')
