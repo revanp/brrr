@@ -204,7 +204,9 @@ impl Server {
                 {
                     cfg.dbname(&req.database);
                 }
-                let client = connect_pg(&cfg, tls.as_ref()).await?;
+                let client = connect_pg(&cfg, tls.as_ref())
+                    .await
+                    .map_err(|e| pg_message(&e))?;
                 control.arm(Stop::Postgres {
                     token: client.cancel_token(),
                     tls: tls.clone(),

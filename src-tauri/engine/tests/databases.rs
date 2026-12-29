@@ -553,6 +553,43 @@ async fn mongo_finds_pages_and_cancels() {
     assert_eq!(db.cancel(slow).await.unwrap_err(), "Query stopped.");
 }
 
+#[tokio::test]
+#[ignore = "needs a server"]
+async fn postgres_without_a_database_lists_them_all() {
+    let db = Db::open("postgres").await;
+    db.run("DROP ROLE IF EXISTS brrr_homeless; CREATE ROLE brrr_homeless LOGIN PASSWORD 'brrr'")
+        .await
+        .unwrap();
+    let address = std::env::var("BRRR_TEST_POSTGRES")
+        .unwrap_or("postgresql://postgres:brrr@127.0.0.1:55432/postgres".into());
+    let server = address
+        .rsplit('@')
+        .next()
+        .unwrap()
+        .split('/')
+        .next()
+        .unwrap();
+    let connect = |path: &str| {
+        let uri = format!("postgresql://brrr_homeless:brrr@{server}{path}");
+        let request = json!({"action": "connect", "driver": "postgres", "uri": uri, "connection": "homeless"});
+        db.server.handle(serde_json::from_value(request).unwrap())
+    };
+
+    // A name that was given is never swapped for another.
+    let wrong = connect("/brrr_missing").await.unwrap_err();
+    assert!(wrong.contains("brrr_missing"), "{wrong}");
+
+    connect("").await.unwrap();
+    let request = json!({"action": "databases", "connection": "homeless"});
+    let found = db
+        .server
+        .handle(serde_json::from_value(request).unwrap())
+        .await
+        .unwrap();
+    assert!(found.as_array().unwrap().contains(&json!("postgres")));
+    db.run("DROP ROLE brrr_homeless").await.unwrap();
+}
+
 mod transfers {
     use super::*;
     use brrr_engine::Transfer;

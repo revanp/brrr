@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio_postgres::config::{Config as PgConfig, SslMode};
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client as PgClient, NoTls};
 
 pub enum Connection {
@@ -146,18 +147,18 @@ pub(crate) fn pg_message(error: &tokio_postgres::Error) -> String {
     }
 }
 
-pub async fn connect_pg(config: &PgConfig, tls: Option<&PgTls>) -> Result<PgClient, String> {
+pub async fn connect_pg(
+    config: &PgConfig,
+    tls: Option<&PgTls>,
+) -> Result<PgClient, tokio_postgres::Error> {
     if let Some(tls) = tls {
-        let (client, conn) = config
-            .connect(tls.clone())
-            .await
-            .map_err(|e| pg_message(&e))?;
+        let (client, conn) = config.connect(tls.clone()).await?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
         Ok(client)
     } else {
-        let (client, conn) = config.connect(NoTls).await.map_err(|e| pg_message(&e))?;
+        let (client, conn) = config.connect(NoTls).await?;
         tokio::spawn(async move {
             let _ = conn.await;
         });
@@ -241,11 +242,25 @@ pub async fn open(req: &Request, timeout: Duration) -> Result<Connection, String
                 config.ssl_mode(SslMode::Require);
             }
             config.connect_timeout(timeout);
-            let default_db = config.get_dbname().unwrap_or("").to_string();
 
-            let client = tokio::time::timeout(timeout, connect_pg(&config, tls.as_ref()))
-                .await
-                .map_err(|_| "connection timed out".to_string())??;
+            let client = tokio::time::timeout(timeout, async {
+                let first = connect_pg(&config, tls.as_ref()).await;
+                // Without a name, PostgreSQL looks for a database named after the user, which often doesn't exist.
+                match &first {
+                    Err(e)
+                        if config.get_dbname().is_none()
+                            && e.code() == Some(&SqlState::INVALID_CATALOG_NAME) =>
+                    {
+                        config.dbname("postgres");
+                        connect_pg(&config, tls.as_ref()).await
+                    }
+                    _ => first,
+                }
+            })
+            .await
+            .map_err(|_| "connection timed out".to_string())?
+            .map_err(|e| pg_message(&e))?;
+            let default_db = config.get_dbname().unwrap_or("").to_string();
             client
                 .simple_query("SELECT 1")
                 .await
