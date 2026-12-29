@@ -9,7 +9,11 @@ async fn main() {
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute_batch(
-            "CREATE TABLE notes(body TEXT);
+            "CREATE TABLE authors(id INTEGER PRIMARY KEY,name TEXT);
+             INSERT INTO authors VALUES(1,'Alice');
+             CREATE TABLE articles(id INTEGER PRIMARY KEY,author INTEGER REFERENCES authors(id),title TEXT);
+             INSERT INTO articles VALUES(5,1,'Title');
+             CREATE TABLE notes(body TEXT);
              INSERT INTO notes VALUES ('winter');
              CREATE VIEW summary AS SELECT body FROM notes;",
         )

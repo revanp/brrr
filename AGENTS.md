@@ -26,6 +26,7 @@
 
 ## Checks & Testing
 
+- Every new feature must include unit tests for its logic and integration tests covering the relevant component boundaries. Add or extend both in the same PR. Cover success, failure, and relevant edge cases.
 - While iterating, run only the build or test needed for what you are changing. Run the full verification suite once before opening a PR.
 - Canonical verification commands (matching `.github/workflows/ci.yml`):
 

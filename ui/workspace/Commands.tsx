@@ -6,6 +6,7 @@ import {Icon} from '../Icon'
 import {message} from '../api'
 import {profileActions,tableActions,invoke,type Action} from '../connections/Explorer'
 import {connect,editConnection} from '../connections/ConnectionForm'
+import {WhatsNew} from './Updates'
 import {Preferences,Shortcuts} from './Preferences'
 import {Compare} from '../results/Review'
 import {Diagram} from './Diagram'
@@ -44,7 +45,7 @@ export const Palette=observer(function Palette({at,t}:{at?:Place;t?:Tab}){
  ['New connection',()=>editConnection(),'plus'],...(p?[]:[['Transfer data',()=>openTransfer(),'transfer']] as Action[]),
  ...(p&&at?tableActions(p,db):[]),...(p?profileActions(p).filter(([name])=>!at||name!=='Transfer data'):[]),...(p&&item?tableActions(p,db,item).filter(([name])=>!name.startsWith('Create')&&name!=='Transfer data'):[]),
  ...(at?[['New query',()=>app.query(),'plus']] as Action[]:[]),['Query history',()=>app.modal=<History/>,'history'],...(t&&!t.designer&&(!t.browser||t.mongo)?[['Save query',()=>saveQuery(t),'save']] as Action[]:[]),...(t?.running?[['Stop query',()=>t.stop(),'stop']] as Action[]:[]),...(t?[['Freeze current results',()=>t.freeze(),'table'],['Compare with checkpoint',()=>app.modal=<Compare t={t}/>,'columns'],
- ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
+ ['Open schema diagram',()=>t.mongo?app.toast('Select a SQL database.'):app.modal=<Diagram t={t}/>,'columns']] as Action[]:[]),['What’s New',()=>app.modal=<WhatsNew/>,'history'],['MCP Server',()=>app.modal=<Preferences initial="agents"/>,'panels'],['Connection safety',()=>app.modal=<Preferences initial="safety"/>,'panels'],['Preferences',()=>app.modal=<Preferences/>,'panels'],['Keyboard shortcuts',()=>app.modal=<Shortcuts/>,'keyboard']]
  const choices=entries.filter(([label])=>label.toLowerCase().includes(query.toLowerCase())).slice(0,100)
  useEffect(()=>{void list.current?.children[index]?.scrollIntoView({block:'nearest'})},[index])
  function pick(i:number){if(choices[i]){app.close();void invoke(choices[i][1])}}

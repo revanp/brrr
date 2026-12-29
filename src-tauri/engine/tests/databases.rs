@@ -951,3 +951,60 @@ mod transfers {
         assert!(error.contains("same database"), "{error}");
     }
 }
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn read_grants_and_related_rows() {
+    for driver in ["postgres", "mysql"] {
+        let db = Db::open(driver).await;
+        db.run("DROP TABLE IF EXISTS agent_notes; DROP TABLE IF EXISTS agent_users; CREATE TABLE agent_users(id int PRIMARY KEY); CREATE TABLE agent_notes(owner_id int, FOREIGN KEY(owner_id) REFERENCES agent_users(id)); INSERT INTO agent_users VALUES(7); INSERT INTO agent_notes VALUES(7)").await.unwrap();
+        let fk = db
+            .send(json!({"action":"relations","object":"agent_notes"}))
+            .await
+            .unwrap();
+        assert_eq!(fk["rows"][0][3], "owner_id");
+        assert_eq!(fk["rows"][0][5], "agent_users");
+        let page=db.request(json!({"action":"preview","object":"agent_notes","limit":10,"conditions":[{"column":"owner_id","operator":"=","values":["7"]}]}));
+        assert!(db.server.restricted(page.clone(), false).await.is_err());
+        assert_eq!(
+            db.server.restricted(page, true).await.unwrap()["rows"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        for query in [
+            "DELETE FROM agent_notes",
+            "SELECT 1; DELETE FROM agent_notes",
+            "SELECT pg_sleep(1)",
+            "SET TRANSACTION READ WRITE",
+            "EXPLAIN ANALYZE DELETE FROM agent_notes",
+        ] {
+            assert!(db
+                .server
+                .restricted(db.request(json!({"action":"query","query":query})), true)
+                .await
+                .is_err());
+        }
+        if driver == "postgres" {
+            let result = db
+                .server
+                .restricted(
+                    db.request(
+                        json!({"action":"query","query":"SELECT owner_id FROM agent_notes"}),
+                    ),
+                    true,
+                )
+                .await
+                .unwrap();
+            assert_eq!(result["rows"], json!([["7"]]));
+        }
+        assert_eq!(
+            db.run("SELECT owner_id FROM agent_notes").await.unwrap()[0]["rows"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}

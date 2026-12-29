@@ -17,12 +17,24 @@ const test=base.extend<{app:Page}>({
    })
    await page.addInitScript(()=>{
     let profile:Record<string,unknown>
-    Object.assign(window,{__TAURI_INTERNALS__:{
-     async invoke(command:string,args:{profile:Record<string,unknown>,req:{action:string}}){
+    let safety={environment:'',readOnly:false}
+    const callbacks:((event:unknown)=>void)[]=[],opened:unknown[]=[]
+    Object.assign(window,{opened,listeners:{},__TAURI_INTERNALS__:{
+     transformCallback:(callback:(event:unknown)=>void)=>callbacks.push(callback)-1,
+     async invoke(command:string,args:{event:string,handler:number,change?:typeof safety,profile:Record<string,unknown>,req:{action:string}}){
       switch(command){
-       case 'profiles_list':case 'queries_list':return []
-       case 'profiles_save':profile=args.profile;return {persistent:true}
-       case 'app_version':return '0.0.0'
+       case 'profiles_list':{
+        const saved=sessionStorage.getItem('testProfile')
+        if(!saved)return []
+        profile={...JSON.parse(saved),uri:'',settings:{file:'demo.db'}}
+        return [profile]
+       }
+       case 'queries_list':return []
+       case 'profiles_save':profile=args.profile;sessionStorage.setItem('testProfile',JSON.stringify({id:profile.id,name:profile.name,driver:profile.driver}));return {persistent:true}
+       case 'profile_safety':if(args.change)safety=args.change;return safety
+       case 'plugin:event|listen':Object.assign((window as unknown as {listeners:object}).listeners,{[args.event]:callbacks[args.handler]});return 1
+       case 'agent_opened':opened.push(args);return
+       case 'app_version':return '0.6.0'
        case 'check_update':return null
        case 'db_request':{
         const bridge=window as unknown as {requestEngine:(req:unknown)=>Promise<unknown>}
@@ -112,4 +124,176 @@ test('SQLite connection layout',async({app,browserName})=>{
  await chooseDatabase(app)
  await app.getByRole('button',{name:'SQLite'}).click()
  await expect(app.getByRole('dialog')).toHaveScreenshot('sqlite.png')
+})
+
+test('current statement, tab pinning and reopening',async({app})=>{
+ await connect(app)
+ await app.locator('#newQuery').click()
+ const editor=app.locator('.cm-content').first()
+ await editor.fill("SELECT 'first;one'; SELECT 'second'")
+ await editor.press('End')
+ await editor.press('Control+Shift+Enter')
+ await expect(app.locator('#output')).toContainText('second')
+ await expect(app.getByText('Result 2')).toHaveCount(0)
+ await app.getByTitle('Pin tab',{exact:true}).click()
+ await app.getByRole('button',{name:/Close Query/}).click()
+ await app.locator('#dont-save').click()
+ await app.keyboard.press('Control+Shift+t')
+ await expect(app.getByTitle('Unpin tab')).toBeVisible()
+})
+test('paste and undo are staged and never change the original table',async({app})=>{
+ await connect(app)
+ await app.locator('.objects-row').filter({hasText:'notes'}).dblclick()
+ const cell=app.locator('#output tbody td').nth(1)
+ await cell.click()
+ await cell.evaluate(el=>{
+ const data=new DataTransfer()
+ data.setData('text/plain','spring')
+ const event=new Event('paste',{bubbles:true,cancelable:true})
+ Object.defineProperty(event,'clipboardData',{value:data})
+ el.dispatchEvent(event)
+ })
+ await expect(cell).toHaveText('spring')
+ await app.getByRole('button',{name:'Undo',exact:true}).click()
+ await expect(cell).toHaveText('winter')
+ await app.getByRole('button',{name:'Redo',exact:true}).click()
+ await expect(cell).toHaveText('spring')
+ await app.locator('#newQuery').click()
+ await app.locator('.cm-content').first().fill('select * from notes')
+ await app.locator('#run').click()
+ await expect(app.locator('#output')).toContainText('winter')
+})
+test('upgrade announcement opens once and can be reopened from Preferences',async({app})=>{
+ await app.evaluate(()=>{localStorage.setItem('skipped','1');localStorage.setItem('updates.seen','0.5.2')})
+ await app.reload()
+ await app.getByText('Got it',{exact:true}).click()
+ await app.reload()
+ await expect(app.locator('#appearance')).toBeVisible()
+ await expect(app.getByRole('dialog')).toHaveCount(0)
+ await app.locator('#appearance').click()
+ await app.getByText('Updates',{exact:false}).first().click()
+ await app.getByText('What’s New',{exact:true}).click()
+ await expect(app.getByText('Got it',{exact:true})).toBeVisible()
+})
+
+test('follow a foreign key into a filtered tab and back',async({app})=>{
+ await connect(app)
+ await app.locator('.objects-row').filter({hasText:'articles'}).dblclick()
+ await app.getByTitle('Preview authors').click()
+ await expect(app.getByRole('dialog')).toContainText('Alice')
+ await app.getByText('Open in new tab').click()
+ await expect(app.locator('#output')).toContainText('Alice')
+ await app.getByTitle('Preview articles').click()
+ await expect(app.getByRole('dialog')).toContainText('Title')
+ await app.keyboard.press('Escape')
+ await app.getByRole('tab',{name:'articles'}).click()
+ await expect(app.locator('#output')).toContainText('Title')
+})
+
+test('environment and read-only controls follow the selected profile',async({app})=>{
+ await connect(app)
+ await app.locator('.objects-row').filter({hasText:'notes'}).dblclick()
+ await expect(app.locator('#addRow')).toBeVisible()
+ await app.locator('#appearance').click()
+ await expect(app.locator('.preferences nav button > span > svg')).toHaveCount(5)
+ await app.getByText('Connection safety',{exact:true}).first().click()
+ await app.getByLabel(/Environment for/).selectOption('Production')
+ await app.getByLabel('Read-only',{exact:true}).check()
+ await app.getByRole('button',{name:'Done'}).click()
+ await expect(app.locator('.query-tab.active')).toContainText('Production')
+ await expect(app.locator('#addRow')).toHaveCount(0)
+})
+
+test('restores bookmarked tables only after a manual reconnect',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await app.evaluate(()=>{
+ const profile=JSON.parse(sessionStorage.getItem('testProfile')!)
+ localStorage.setItem('restore','1')
+ localStorage.setItem('session',JSON.stringify([{profile:profile.id,database:'main',item:{name:'notes',schema:'main',kind:'BASE TABLE'},size:50,offset:0,pinned:true,active:true,cursor:0}]))
+ })
+ await app.reload()
+ await expect(app.locator('#newQuery')).toBeDisabled()
+ await app.locator('.tree-profile .tree-row').first().click()
+ await expect(app.locator('#output')).toContainText('winter')
+ await expect(app.getByTitle('Unpin tab')).toBeVisible()
+})
+
+test('a WHERE inside a string still asks before changing every row',async({app})=>{
+ await connect(app)
+ await app.locator('#newQuery').click()
+ const editor=app.locator('.cm-content').first()
+ await editor.fill("UPDATE notes SET body='where'")
+ const asked=app.waitForEvent('dialog')
+ const run=app.locator('#run').click()
+ const dialog=await asked
+ expect(dialog.message()).toContain('without WHERE')
+ await dialog.dismiss()
+ await run
+ await editor.fill('SELECT body FROM notes')
+ await app.locator('#run').click()
+ await expect(app.locator('#output')).toContainText('winter')
+})
+test('turning session restore off also forgets tabs waiting for a connection',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await app.evaluate(()=>{
+ const profile=JSON.parse(sessionStorage.getItem('testProfile')!)
+ localStorage.setItem('restore','1')
+ localStorage.setItem('session',JSON.stringify([{profile:profile.id,database:'main',item:{name:'notes',schema:'main',kind:'BASE TABLE'},size:50,offset:0,pinned:true,active:true,cursor:0}]))
+ })
+ await app.reload()
+ await app.locator('#appearance').click()
+ await app.getByLabel(/Restore tables and saved queries/).uncheck()
+ await app.getByRole('button',{name:'Done'}).click()
+ await app.locator('.tree-profile .tree-row').first().click()
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await expect(app.locator('.query-tab')).toHaveCount(1)
+})
+test('copied NULL is still NULL after pasting into the grid',async({app})=>{
+ await connect(app)
+ await app.locator('#newQuery').click()
+ await app.locator('.cm-content').first().fill("INSERT INTO authors VALUES(2,NULL)")
+ await app.locator('#run').click()
+ await expect(app.locator('#output')).not.toContainText('Working')
+ await app.getByRole('tab',{name:'Objects'}).click()
+ await app.locator('.objects-row').filter({hasText:'authors'}).dblclick()
+ const names=app.locator('#output tbody tr td:nth-child(3)')
+ await expect(names).toHaveText(['Alice','NULL'])
+ const fire=(type:'copy'|'paste',row:number,text='')=>names.nth(row).evaluate((el,[type,text])=>{
+ const data=new DataTransfer()
+ if(text)data.setData('text/plain',text)
+ const event=new Event(type,{bubbles:true,cancelable:true})
+ Object.defineProperty(event,'clipboardData',{value:data})
+ el.dispatchEvent(event)
+ return data.getData('text/plain')
+ },[type,text] as const)
+ await names.nth(1).click()
+ const text=await fire('copy',1)
+ await names.nth(0).click()
+ await fire('paste',0,text)
+ await expect(names).toHaveText(['NULL','NULL'])
+ await expect(names.nth(0)).toHaveClass(/changed/)
+})
+
+test('an agent only hears that something opened when it did',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ const ask=(event:Record<string,unknown>)=>app.evaluate(event=>{
+ const profile=JSON.parse(sessionStorage.getItem('testProfile')!)
+ const {listeners}=window as unknown as {listeners:Record<string,(e:unknown)=>void>}
+ listeners['agent-workspace']({payload:{profile:profile.id,alias:'Demo',database:'main',...event}})
+ },event)
+ const opened=()=>app.evaluate(()=>(window as unknown as {opened:unknown[]}).opened)
+ await ask({run:'1',tool:'open_table',table:'notes'})
+ await expect.poll(opened).toEqual([{run:'1',ok:true}])
+ await expect(app.locator('#output')).toContainText('winter')
+ await ask({run:'2',tool:'open_table',table:'gone'})
+ await expect.poll(opened).toContainEqual({run:'2',ok:false})
+ await ask({run:'3',tool:'open_query',query:'SELECT 42',database:'elsewhere'})
+ await expect.poll(opened).toContainEqual({run:'3',ok:false})
+ await app.locator('#appearance').click()
+ await ask({run:'4',tool:'open_diagram'})
+ await expect.poll(opened).toContainEqual({run:'4',ok:false})
+ await expect(app.locator('.query-tab')).toHaveCount(2)
 })

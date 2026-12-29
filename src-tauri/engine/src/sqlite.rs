@@ -95,6 +95,7 @@ pub fn handle(
             &req.object,
             control,
         ),
+        "relations"=>list(&conn,r#"SELECT f.id,'main',t.name,f."from",'main',f."table",coalesce(f."to",(SELECT name FROM pragma_table_info(f."table") WHERE pk=f.seq+1)) FROM pragma_table_list t,pragma_foreign_key_list(t.name) f WHERE t.schema='main' AND (t.name=?1 OR f."table"=?1) ORDER BY t.name,f.id,f.seq"#,&req.object,control),
         "foreignKeys" => list(
             &conn,
             "SELECT 'foreign key ' || (id + 1) AS constraint_name,
@@ -127,6 +128,20 @@ pub fn handle(
                 page_size(req)?,
                 control
             )?))
+        }
+        "safeQuery"|"safeRun"|"safeExplain"=>{
+            use rusqlite::hooks::{AuthAction,AuthContext,Authorization};
+            conn.authorizer(Some(|ctx:AuthContext<'_>| match ctx.action {
+                AuthAction::Select|AuthAction::Read{..}|AuthAction::Recursive=>Authorization::Allow,
+                AuthAction::Function{function_name} if matches!(function_name.to_ascii_lowercase().as_str(),"sum"|"avg"|"count"|"min"|"max"|"lower"|"upper"|"length"|"like"|"coalesce"|"date"|"round"|"abs")=>Authorization::Allow,
+                _=>Authorization::Deny
+            })).map_err(error)?;
+            let sql=if req.action=="safeExplain"{format!("EXPLAIN QUERY PLAN {}",req.query)}else{req.query.clone()};
+            let mut batch=Batch::new(&conn,&sql);
+            let mut stmt=batch.next().map_err(error)?.ok_or("Empty query")?;
+            if !stmt.readonly()||batch.next().map_err(error)?.is_some(){return Err("Expected one read-only query".into())}
+            let result=read(&mut stmt,&[],ROW_LIMIT,control)?;
+            Ok(if req.action=="safeRun"{json!([result])}else{json!(result)})
         }
         "query" | "run" => {
             let results = run(&conn, &req.query, control)?;

@@ -37,6 +37,36 @@ bun run start
 
 On first launch, Brrr welcomes you, lets you pick a theme, then asks what to connect. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
 
+## Brrr 0.6
+
+### Use a local MCP agent
+
+1. Open Brrr, connect the profiles you want to use and choose **Preferences → MCP Server**. Enable MCP for this desktop session.
+2. Click **Copy MCP configuration**. For clients with a different config format, use the absolute executable path from the copied config and a single argument, `mcp`. Keep the desktop running.
+3. Start the client, match the pairing code in the server instructions and Brrr, then approve within two minutes. Give each allowed profile a public alias. The agent receives an opaque connection ID. Pair again after reconnecting, editing a profile, revoking access or restarting the client.
+4. Start with **Schema only**. **Read only** also allows reading rows. **Workspace** separately allows opening tabs. A draft from `open_query` needs manual review and execution. Check its target and every statement before pressing Run.
+5. Inspect recent activity in MCP Server, use **Stop all agent queries** or revoke a session. Disabling MCP revokes all sessions. A stop can end the wait before the server finishes, particularly on MongoDB.
+
+Each grant covers **all databases reachable by that profile**. Use a dedicated database account with minimal privileges. The bridge never needs database credentials in the agent config. Schema definitions, comments and results can contain sensitive information and may be sent to the agent's provider. Treat returned content as untrusted. The local transport uses a private Unix socket or a Windows named pipe. No TCP port is required.
+
+| Driver | Discovery | Table browsing | Agent SQL and explain |
+| --- | --- | --- | --- |
+| SQLite, CSV | Tables and columns | Filtered pages | Single read with a restricted function list |
+| PostgreSQL | Tables and columns | Filtered pages | Simple SELECT without function calls in a read-only transaction |
+| MySQL, MariaDB | Tables and columns | Filtered pages | Unavailable |
+| MongoDB | Databases and collections | Unfiltered pages | Unavailable |
+
+Queries return up to 500 rows, pages up to 1,000. Request a smaller page if a result exceeds 1 MiB. Use `list_connections` first, then `list_databases` and `list_tables`. Supply the connection ID, database, schema and table to `get_table_data`. If the client cannot connect, verify that the installed version includes MCP, open Brrr, enable MCP, and copy the config again.
+
+### Everyday workspace
+
+- **Preferences → Connection safety** sets an environment label and optional read-only access. A Production label adds editor prompts. The label alone does not block writes. Read-only mode blocks writes and transfers into the profile. Query support follows the table above.
+- Use **Ctrl/Cmd + Shift + Enter** inside a SQL statement, **Ctrl/Cmd + Shift + T** to reopen a closed tab, and the diamond beside a tab to pin it.
+- Shift-click or use Shift with arrow keys to select a range. Click row numbers to select rows. Paste spreadsheet data into cells on the visible page. Right-click a cell for copy formats, duplicate, JSON editing or selection actions. Right-click a heading to pin, move, hide or fit a column. Undo and redo affect pending edits before review.
+- Follow ↗ or ↙ to preview related records and open a filtered tab. The original tab stays open.
+- Enable **Restore tables and saved queries** in Preferences. Brrr remembers tab references on normal exit and restores them when you reconnect. It keeps drafts, history, results and filter values out of the saved session.
+- Open **What’s New** in Preferences → Updates or the command palette to revisit the offline release notes.
+
 ## Workspace
 
 - Open **Brrr** in the title bar to choose a connection. Press **⌘ K** or **Ctrl K** to search tabs, database objects and actions.

@@ -50,6 +50,8 @@ fn keyring_delete(id: &str) {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredProfile {
+    #[serde(default)]
+    safety: Safety,
     id: String,
     name: String,
     driver: String,
@@ -65,6 +67,13 @@ fn clean_folder(folder: Option<String>) -> Option<String> {
     folder
         .map(|name| name.trim().to_string())
         .filter(|name| !name.is_empty())
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Safety {
+    pub environment: String,
+    pub read_only: bool,
 }
 
 pub struct ProfileStore {
@@ -98,6 +107,27 @@ impl ProfileStore {
                 session_secrets: BTreeMap::new(),
             }),
         })
+    }
+
+    pub async fn safety(&self, id: &str, change: Option<Safety>) -> Result<Safety, String> {
+        let mut state = self.inner.lock().await;
+        let current = state.profiles.get(id).ok_or("Unknown profile")?;
+        let Some(next) = change else {
+            return Ok(current.safety.clone());
+        };
+        if !matches!(
+            next.environment.as_str(),
+            "" | "Local" | "Staging" | "Production"
+        ) {
+            return Err("Invalid environment".into());
+        }
+        let mut profiles = state.profiles.clone();
+        profiles.get_mut(id).unwrap().safety = next.clone();
+        let payload = serde_json::to_vec_pretty(&profiles.values().collect::<Vec<_>>())
+            .map_err(|e| e.to_string())?;
+        write_atomic(&self.path, &payload).await?;
+        state.profiles = profiles;
+        Ok(next)
     }
 
     pub async fn list(&self) -> Vec<Profile> {
@@ -146,9 +176,15 @@ impl ProfileStore {
         let persistent = keyring_set(&input.id, &serialized);
 
         let mut state = self.inner.lock().await;
+        let safety = state
+            .profiles
+            .get(&input.id)
+            .map(|p| p.safety.clone())
+            .unwrap_or_default();
         let previous = state.profiles.insert(
             input.id.clone(),
             StoredProfile {
+                safety,
                 id: input.id.clone(),
                 name: input.name,
                 driver: input.driver,
@@ -245,6 +281,44 @@ async fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn safety_changes_survive_reload_and_invalid_changes_leave_them_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("connections.json");
+        std::fs::write(&path, r#"[{"id":"p","name":"Demo","driver":"sqlite"}]"#).unwrap();
+        let store = ProfileStore::load_sync(path.clone()).unwrap();
+        assert!(!store.safety("p", None).await.unwrap().read_only);
+        store
+            .safety(
+                "p",
+                Some(Safety {
+                    environment: "Production".into(),
+                    read_only: true,
+                }),
+            )
+            .await
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(store
+            .safety(
+                "p",
+                Some(Safety {
+                    environment: "bad".into(),
+                    read_only: false
+                })
+            )
+            .await
+            .is_err());
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        let safety = ProfileStore::load_sync(path)
+            .unwrap()
+            .safety("p", None)
+            .await
+            .unwrap();
+        assert!(safety.read_only);
+        assert_eq!(safety.environment, "Production");
+    }
 
     #[tokio::test]
     async fn folders_survive_a_reload() {

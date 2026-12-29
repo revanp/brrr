@@ -5,7 +5,7 @@ import {editDocument} from '../editor/Editor'
 import type {Tab} from '../workspace/model'
 import {display} from './data'
 
-function Tree({name,value}:{name:string;value:unknown}){
+export function Tree({name,value}:{name:string;value:unknown}){
  if(!value||typeof value!=='object')return <pre>{name}: {display(value)}</pre>
  return <details open={name==='Document'}><summary>{name}</summary>{Object.entries(value).map(([k,v])=><Tree key={k} name={k} value={v}/>)}</details>
 }

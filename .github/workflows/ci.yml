@@ -6,6 +6,7 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     branches: [main]
 
 permissions:
@@ -25,6 +26,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -34,6 +37,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - name: Require unit and integration tests for features
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bun scripts/feature-tests.ts "$PR_TITLE" "$BASE_SHA" "$HEAD_SHA"
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Check Rust formatting
@@ -52,6 +62,8 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
       - name: Check lint, types, tests, and production build
         run: bun run check
+      - name: Test desktop MCP and restart behavior
+        run: cargo test --manifest-path src-tauri/Cargo.toml --bin brrr
       - name: Install Playwright browsers
         if: matrix.os == 'ubuntu-latest'
         run: bunx playwright install --with-deps chromium webkit firefox

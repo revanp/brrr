@@ -1177,7 +1177,10 @@ dialog pre {
   width: 25%;
 }
 .preferences nav button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
   width: 100%;
   text-align: left;
   padding: 10px;
@@ -2180,3 +2183,17 @@ dialog.transfer{width:min(1040px,calc(100vw - 32px))}
 .designer table.access-members:not(.data-grid){max-width:560px}
 .designer .access-members td{padding:5px 8px 5px 0}
 .designer .access-members td>input[type='checkbox']{margin:2px 0 0 4px}
+
+.tree-profile.Local .tree-meta, .query-tab .Local {color: #229b68}
+.tree-profile.Staging .tree-meta, .query-tab .Staging {color: #b97b17}
+.tree-profile.Production .tree-meta, .query-tab .Production {color: #df5858}
+.query-tab small:empty {display:none}
+.settings section {padding:10px 0;border-bottom:1px solid var(--line)}
+.settings section select {margin:6px}
+.settings section input {min-width:0}
+.agents p {line-height:1.5;overflow-wrap:anywhere}
+.data-grid .related {margin-left:8px;color:var(--accent);padding:0 4px}
+.data-grid .wide-col {max-width:none}
+.data-grid .fixed-col {position:sticky;left:0;background:var(--panel);z-index:2}
+.data-grid th.fixed-col {z-index:4}
+.preferences .settings {min-width:0;overflow:auto;max-height:68vh}

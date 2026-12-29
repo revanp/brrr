@@ -29,6 +29,7 @@ pub(crate) const UNFINISHED_STOP: &str =
 
 #[derive(Default)]
 pub struct Server {
+    profiles: Option<Arc<crate::ProfileStore>>,
     connections: RwLock<HashMap<String, Arc<Connection>>>,
     runs: Mutex<HashMap<String, Arc<Notify>>>,
 }
@@ -38,12 +39,55 @@ impl Server {
         Self::default()
     }
 
+    pub fn with_profiles(profiles: Arc<crate::ProfileStore>) -> Self {
+        Self {
+            profiles: Some(profiles),
+            ..Self::default()
+        }
+    }
+
+    async fn read_only(&self, id: &str) -> Result<bool, String> {
+        match &self.profiles {
+            Some(store) => Ok(store.safety(id, None).await?.read_only),
+            None => Ok(false),
+        }
+    }
+
     /// Lets go of every connection, which deletes the temporary copies of CSV files.
     pub async fn close_all(&self) {
         self.connections.write().await.clear();
     }
 
+    pub async fn restricted(&self, mut req: Request, data: bool) -> Result<Value, String> {
+        match req.action.as_str() {
+            "objects" | "databases" | "indexes" | "foreignKeys" | "diagram" | "structure"
+            | "relations" => {}
+            "preview" if data => {}
+            "query" | "run" | "explain" if data => {
+                req.action = match req.action.as_str() {
+                    "explain" => "safeExplain",
+                    "run" => "safeRun",
+                    _ => "safeQuery",
+                }
+                .into();
+            }
+            _ => return Err("Read-only access. Operation not permitted.".into()),
+        }
+        self.execute(req).await
+    }
+
     pub async fn handle(&self, req: Request) -> Result<Value, String> {
+        if !matches!(
+            req.action.as_str(),
+            "test" | "connect" | "disconnect" | "cancel"
+        ) && self.read_only(&req.connection).await?
+        {
+            return self.restricted(req, true).await;
+        }
+        self.execute(req).await
+    }
+
+    async fn execute(&self, req: Request) -> Result<Value, String> {
         if req.action == "cancel" {
             let run = self.runs.lock().unwrap().get(&req.run).cloned();
             if let Some(run) = &run {
@@ -87,6 +131,9 @@ impl Server {
         order: Transfer,
         report: impl Fn(Progress) + Send + Sync,
     ) -> Result<bool, String> {
+        if order.file.is_none() && self.read_only(&order.target.connection).await? {
+            return Err("Target is read-only".into());
+        }
         let source = self.connection(&order.source.connection).await?;
         let target = match order.file {
             Some(_) => None,
@@ -211,15 +258,60 @@ impl Server {
                     token: client.cancel_token(),
                     tls: tls.clone(),
                 });
+                if req.action.starts_with("safe") {
+                    let q = req.query.trim().trim_end_matches(';');
+                    if !is_plain_read(q)
+                        || !q.to_ascii_lowercase().starts_with("select ")
+                        || q.contains("--")
+                        || q.contains("/*")
+                        || q.contains([':', '$', '[', ']'])
+                    {
+                        return Err("Read-only access supports only simple SELECT statements without functions.".into());
+                    }
+                    client
+                        .batch_execute("BEGIN READ ONLY")
+                        .await
+                        .map_err(|e| pg_message(&e))?;
+                    let text = if req.action == "safeExplain" {
+                        format!("EXPLAIN {q}")
+                    } else {
+                        q.to_owned()
+                    };
+                    client.prepare(&text).await.map_err(|e| pg_message(&e))?;
+                    let rows = pg_run(&client, &text, None, true, ROW_LIMIT, control).await?;
+                    return Ok(if req.action == "safeRun" {
+                        json!(rows)
+                    } else {
+                        json!(primary(rows))
+                    });
+                }
+                if req.action == "preview" {
+                    client
+                        .batch_execute("BEGIN READ ONLY")
+                        .await
+                        .map_err(|e| pg_message(&e))?;
+                }
                 handle_postgres(&client, &req, control).await
+            }
+            Connection::Mysql { .. } | Connection::Mongo { .. }
+                if req.action.starts_with("safe") =>
+            {
+                Err("Read-only mode supports table browsing only for this driver.".into())
             }
             Connection::Mysql { pool, .. } => handle_mysql(pool, &req, control).await,
             Connection::Mongo { client, .. } => handle_mongo(client, &req).await,
             Connection::Sqlite { path } => {
                 let (path, control) = (path.clone(), control.clone());
-                tokio::task::spawn_blocking(move || sqlite::handle(&path, false, &req, &control))
-                    .await
-                    .map_err(|e| e.to_string())?
+                tokio::task::spawn_blocking(move || {
+                    sqlite::handle(
+                        &path,
+                        req.action.starts_with("safe") || req.action == "preview",
+                        &req,
+                        &control,
+                    )
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             Connection::Csv(source) => {
                 if matches!(req.action.as_str(), "plan" | "apply") {
@@ -277,10 +369,6 @@ async fn handle_postgres(
             if !page.args.is_empty() {
                 // Only the extended protocol binds values, and only the simple one returns text.
                 control.check()?;
-                client
-                    .simple_query("BEGIN")
-                    .await
-                    .map_err(|e| pg_message(&e))?;
                 let params: Vec<PgText> = page.args.iter().map(json_to_pg_param).collect();
                 let refs: Vec<&(dyn ToSql + Sync)> =
                     params.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
@@ -357,6 +445,10 @@ async fn handle_postgres(
                 .query(sql, &[&req.schema, &req.object])
                 .await
                 .map_err(|e| pg_message(&e))?;
+            Ok(json!(pg_rows_to_result(&rows)))
+        }
+        "relations" => {
+            let rows=client.query("SELECT k.oid::text, a.nspname, s.relname, x.attname, b.nspname, t.relname, y.attname FROM pg_constraint k JOIN pg_class s ON s.oid=k.conrelid JOIN pg_namespace a ON a.oid=s.relnamespace JOIN pg_class t ON t.oid=k.confrelid JOIN pg_namespace b ON b.oid=t.relnamespace CROSS JOIN LATERAL unnest(k.conkey,k.confkey) AS z(i,j) JOIN pg_attribute x ON x.attrelid=s.oid AND x.attnum=z.i JOIN pg_attribute y ON y.attrelid=t.oid AND y.attnum=z.j WHERE k.contype='f' AND ((a.nspname=$1 AND s.relname=$2) OR (b.nspname=$1 AND t.relname=$2)) ORDER BY k.oid", &[&req.schema,&req.object]).await.map_err(|e|pg_message(&e))?;
             Ok(json!(pg_rows_to_result(&rows)))
         }
         "foreignKeys" => {
@@ -713,6 +805,9 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
         }
         "preview" => {
             mysql_begin(&mut conn, &req.database, control).await?;
+            conn.query_drop("START TRANSACTION READ ONLY")
+                .await
+                .map_err(|e| e.to_string())?;
             let columns = mysql_columns(&mut conn, req).await?;
             let page = plan_page("mysql", req, &columns)?;
             let mut query = page.query;
@@ -761,6 +856,10 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
                 .exec(sql, (&req.database, &req.object))
                 .await
                 .map_err(|e| e.to_string())?;
+            Ok(json!(mysql_rows_to_result(rows)))
+        }
+        "relations" => {
+            let rows:Vec<MysqlRow>=conn.exec("SELECT CONSTRAINT_NAME,TABLE_SCHEMA,TABLE_NAME,COLUMN_NAME,REFERENCED_TABLE_SCHEMA,REFERENCED_TABLE_NAME,REFERENCED_COLUMN_NAME FROM information_schema.key_column_usage WHERE REFERENCED_TABLE_NAME IS NOT NULL AND ((TABLE_SCHEMA=? AND TABLE_NAME=?) OR (REFERENCED_TABLE_SCHEMA=? AND REFERENCED_TABLE_NAME=?)) ORDER BY TABLE_SCHEMA,TABLE_NAME,CONSTRAINT_NAME,ORDINAL_POSITION",(&req.database,&req.object,&req.database,&req.object)).await.map_err(|e|e.to_string())?;
             Ok(json!(mysql_rows_to_result(rows)))
         }
         "foreignKeys" => {

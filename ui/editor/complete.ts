@@ -1,7 +1,8 @@
 import type {Completion,CompletionContext,CompletionResult} from '@codemirror/autocomplete'
 import {LanguageSupport,syntaxTree} from '@codemirror/language'
-import {MySQL,PostgreSQL,SQLite,keywordCompletionSource,schemaCompletionSource,type SQLNamespace} from '@codemirror/lang-sql'
+import {keywordCompletionSource,schemaCompletionSource,type SQLNamespace} from '@codemirror/lang-sql'
 import type {Diagram,Driver,Entity} from '../../shared/api'
+import {dialectOf} from './statement'
 
 // Common names that don’t work, or mean something else, without quotes. In PostgreSQL, `user` is who is signed in.
 const reserved=new Set('all and as asc between by case check column constraint create cross current_date current_user default delete desc distinct drop else end except exists false for foreign from full grant group having in index inner insert interval into is join key keys left like limit not null offset on or order outer primary range rank read references release rename repeat replace right row rows select set show some system table then to true union unique update usage use user using values when where window with write'.split(' '))
@@ -36,7 +37,7 @@ export function mentioned(statement:string,columns:Map<string,Completion[]>){
  return [...found.values()]
 }
 export function sqlSupport(driver:Driver,about:Known){
- const dialect=driver==='mysql'?MySQL:driver==='postgres'?PostgreSQL:SQLite,{schema,columns}=known(driver,about)
+ const dialect=dialectOf(driver),{schema,columns}=known(driver,about)
  const words=keywordCompletionSource(dialect,true),afterDot=/\.\s*[\p{L}\p{N}_$]*$/u
  // The SQL package only offers columns after a table and a dot.
  function complete(context:CompletionContext):CompletionResult|null{

@@ -1,4 +1,6 @@
-import {makeAutoObservable} from 'mobx'
+import {Preferences} from './Preferences'
+import {releaseAction,newerVersion} from '../../shared/updates'
+import {when,makeAutoObservable} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {UpdateInfo,UpdateProgress} from '../../shared/api'
 import {formatBytes,shouldNotifyUpdate,updatePercent} from '../../shared/updates'
@@ -86,6 +88,7 @@ class UpdateManager{
  async install(){
   // Restarting closes every tab.
   if(!api||this.installing||!await leave(app.tabs))return
+  app.remember()
   this.installing=true
   this.error=''
   this.progress={downloaded:0,total:null,stage:'downloading'}
@@ -138,7 +141,7 @@ export const UpdateDialog=observer(function UpdateDialog(){
 
 export const UpdatesSettings=observer(function UpdatesSettings(){
  return <div className="settings">
-  <h3>Updates</h3>
+  <h3>Updates</h3><button className="button" onClick={()=>app.modal=<WhatsNew/>}>What’s New</button>
   <p className="update-meta">Installed version: <strong>{updates.version?'v'+updates.version:'Unknown (dev/web)'}</strong></p>
   <label className="toggle"><input type="checkbox" checked={updates.autoCheck} onChange={e=>updates.setAutoCheck(e.target.checked)}/>Check for updates automatically</label>
   {updates.status&&<p className="update-meta">{updates.status}{updates.checkedAt&&` (checked at ${updates.checkedAt})`}</p>}
@@ -149,3 +152,32 @@ export const UpdatesSettings=observer(function UpdatesSettings(){
   </div>
  </div>
 })
+
+const releases=[
+ {version:'0.6.0',items:[
+ ['MCP Server','Pair an agent with selected connections, review activity and open draft queries.'],
+ ['Connection safety','Label environments and restrict writes to a profile.'],
+ ['Data grid','Follow related rows, paste cells and review changes before saving.'],
+ ['Workspace','Restore tables and saved queries after reconnecting. Run the statement at the cursor with Ctrl or Cmd + Shift + Enter.'],
+ ['macOS','Update & restart waits for the old process to exit before reopening Brrr.']
+ ]}
+]
+export function WhatsNew({since}:{since?:string}){
+ const notes=releases.filter(r=>!newerVersion(r.version,updates.version)&&(!since||newerVersion(r.version,since)))
+ return <Dialog title={'What’s New in Brrr v'+updates.version}><div className="dialog-form">
+ <div className="form-body">{notes.map(r=><section key={r.version}>
+ {notes.length>1&&<h3>v{r.version}</h3>}
+ {r.items.map(([title,body])=><p key={title}><strong>{title}</strong><br/>{body}</p>)}</section>)}
+ {!notes.length&&<p>Brrr was updated to v{updates.version}.</p>}</div>
+ <div className="dialog-actions"><button className="button aside" onClick={()=>app.modal=<Preferences initial="agents"/>}>Set up MCP</button><button className="button primary" onClick={app.close}>Got it</button></div></div></Dialog>
+}
+export function announce(){
+ const seen=localStorage.getItem('updates.seen')
+ const action=releaseAction(updates.version,seen,app.firstRun)
+ if(action==='skip')return
+ if(action==='baseline'){localStorage.setItem('updates.seen',updates.version);return}
+ when(()=>!app.modal&&!app.prompt&&!app.welcome,()=>{
+ app.modal=<WhatsNew since={seen??undefined}/>
+ localStorage.setItem('updates.seen',updates.version)
+ })
+}

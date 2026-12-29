@@ -3,7 +3,7 @@ import {edits,operatorsFor,withOperator} from '../ui/results/data'
 
 const original={columns:['id','name'],rows:[['1','a'],['2','b']]}
 test('clearing a cell, deleting a row and adding one are separate changes',()=>{
- const draft={columns:['id','name'],rows:[['1',null],['2','changed'],[null,'new'],[null,null]],removed:[1]}
+ const draft={columns:['id','name'],rows:[['1',null],['2','changed'],[undefined,'new'],[undefined,undefined]],removed:[1]}
  expect(edits(original,draft)).toEqual([
  {i:0,values:{name:null},before:{id:'1',name:'a'}},
  {i:1,values:{},before:{id:'2',name:'b'},remove:true},

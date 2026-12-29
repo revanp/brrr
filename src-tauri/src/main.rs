@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod mcp;
 mod updater;
 
 use brrr_engine::{
@@ -28,6 +29,15 @@ impl AppState {
 }
 
 #[tauri::command]
+async fn profile_safety(
+    state: State<'_, AppState>,
+    id: String,
+    change: Option<brrr_engine::profiles::Safety>,
+) -> Result<brrr_engine::profiles::Safety, String> {
+    state.profiles.safety(&id, change).await
+}
+
+#[tauri::command]
 async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<Profile>, String> {
     Ok(state.profiles.list().await)
 }
@@ -39,9 +49,11 @@ async fn profiles_config(state: State<'_, AppState>, id: String) -> Result<Optio
 
 #[tauri::command]
 async fn profiles_save(
+    app: AppHandle,
     state: State<'_, AppState>,
     profile: ProfileSaveInput,
 ) -> Result<SaveOutcome, String> {
+    mcp::forget(&app, &profile.id).await;
     state.profiles.save(profile).await
 }
 
@@ -54,7 +66,12 @@ async fn profiles_arrange(
 }
 
 #[tauri::command]
-async fn profiles_remove(state: State<'_, AppState>, id: String) -> Result<(), String> {
+async fn profiles_remove(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    mcp::forget(&app, &id).await;
     state.profiles.remove(&id).await?;
     state.queries.remove_all(&id)?;
     let _ = state
@@ -135,7 +152,14 @@ async fn queries_move(
 }
 
 #[tauri::command]
-async fn db_request(state: State<'_, AppState>, mut req: Request) -> Result<Reply, String> {
+async fn db_request(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut req: Request,
+) -> Result<Reply, String> {
+    if matches!(req.action.as_str(), "connect" | "disconnect") {
+        mcp::forget(&app, &req.connection).await;
+    }
     let mut raw_settings_map = None;
     let mut raw_uri = req.uri.clone();
 
@@ -223,7 +247,9 @@ async fn pick_target(app: AppHandle, name: String) -> Result<Option<String>, Str
 async fn pick_file(app: AppHandle, folder: bool) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let picked = move |file: Option<tauri_plugin_dialog::FilePath>| {
-        let path = file.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned());
+        let path = file
+            .and_then(|f| f.into_path().ok())
+            .map(|p| p.to_string_lossy().into_owned());
         let _ = tx.send(path);
     };
     if folder {
@@ -283,6 +309,13 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("mcp")) {
+        if mcp::cli().is_err() {
+            eprintln!("Start Brrr and enable MCP in Preferences.");
+            std::process::exit(1)
+        }
+        return;
+    }
     let mut builder = tauri::Builder::default();
     if cfg!(target_os = "macos") {
         builder = builder.menu(app_menu).on_menu_event(|app, event| {
@@ -301,16 +334,21 @@ fn main() {
             let data_dir = app.path().app_data_dir()?;
             let profiles = ProfileStore::load_sync(data_dir.join("connections.json"))
                 .map_err(|e| std::io::Error::other(e))?;
+            let profiles = Arc::new(profiles);
             app.manage(AppState {
-                server: Arc::new(Server::new()),
-                profiles: Arc::new(profiles),
+                server: Arc::new(Server::with_profiles(profiles.clone())),
+                profiles,
                 queries: QueryStore::new(data_dir.join("queries")),
                 transfers: TransferStore::new(data_dir.join("transfers.json")),
             });
             app.manage(PendingUpdate::default());
+            mcp::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            profile_safety,
+            mcp::mcp,
+            mcp::agent_opened,
             profiles_list,
             profiles_config,
             profiles_save,

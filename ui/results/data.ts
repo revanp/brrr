@@ -26,7 +26,7 @@ export function edits(original:Result,draft:Result&{removed?:number[]}){
  draft.rows.forEach((row,i)=>{
  const old=original.rows[i]
  if(old&&draft.removed?.includes(i)){result.push({i,values:{},before:record(original.columns,old),remove:true});return}
- const values=Object.fromEntries(row.flatMap((v,j)=>(old?old[j]!==v:v!==null)?[[original.columns[j],v]]:[]))
+ const values=Object.fromEntries(row.flatMap((v,j)=>(old?old[j]!==v:v!==undefined)?[[original.columns[j],v]]:[]))
  if(!old||Object.keys(values).length)result.push({i,values,before:old&&record(original.columns,old)})
  })
  return result

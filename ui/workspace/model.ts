@@ -1,3 +1,4 @@
+import {bookmarks,previousSession} from './session'
 import { configure,makeAutoObservable,observable } from 'mobx'
 import type {ReactNode} from 'react'
 import type {EditorState} from '@codemirror/state'
@@ -11,6 +12,7 @@ import {packFind,unpackFind} from '../editor/saved'
 
 configure({enforceActions:'never'})
 export class Connection {
+ safety={environment:'',readOnly:false}
  connected=false
  opened=false
  databases:string[]=[]
@@ -28,7 +30,7 @@ export class Connection {
  get name(){return this.profile.name}
  get folder(){return this.profile.folder}
  // Projects often reuse names like “staging”, so say which folder it’s in.
- get title(){return this.folder?this.folder+' / '+this.name:this.name}
+ get title(){return [this.safety.environment,this.folder,this.name].filter(Boolean).join(' / ')}
  async load(database:string){
  if(!database)return
  this.failed.delete(database)
@@ -65,6 +67,9 @@ export class Connection {
 /** A result with changes that aren’t saved yet. `removed` holds the indexes of rows to delete. */
 export interface Draft extends Result{removed?:number[]}
 export class Tab{
+ pinned=false
+ cursor=-1
+ started=0
  designer:''|'table'|'view'|'users'=''
  design?:Design
  view?:View
@@ -85,6 +90,19 @@ export class Tab{
  indexes?:Result
  foreignKeys?:Result
  draft?:Draft
+ undo:(Draft|undefined)[]=[]
+ redo:(Draft|undefined)[]=[]
+ stage(next?:Draft){
+ this.undo.push(this.draft)
+ if(this.undo.length>30)this.undo.shift()
+ this.redo=[]
+ this.draft=next
+ }
+ rewind(back:boolean){
+ const [from,to]=back?[this.undo,this.redo]:[this.redo,this.undo]
+ if(!from.length||!this.editable)return
+ to.push(this.draft);this.draft=from.pop()
+ }
  // The name of the file it’s saved in, and what that file holds.
  saved?:string
  stored=''
@@ -123,7 +141,7 @@ export class Tab{
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
  this.content=this.clean=text
- makeAutoObservable(this,{state:false,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
+ makeAutoObservable(this,{state:false,undo:observable.shallow,redo:observable.shallow,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
  }
  get unsaved(){return !!this.draft||!!this.access?.changed||!!this.design&&JSON.stringify(this.design)!==this.untouched||!!this.view&&(this.content!==this.text||JSON.stringify(this.view)!==this.untouched)}
  // The text that goes to disk.
@@ -139,12 +157,12 @@ export class Tab{
  get scope():Scope{return {database:this.database,connection:this.profile.id,schema:this.object?.schema,object:this.object?.name}}
  get latest(){return this.checkpoint?this.results[this.frozenAt]:this.result}
  get current(){return this.mode==='structure'?this.structure:this.draft??this.result}
- get editable(){return this.browser&&!this.mongo&&this.profile.driver!=='csv'&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
+ get editable(){return !this.profile.safety.readOnly&&this.browser&&!this.mongo&&this.profile.driver!=='csv'&&this.object?.kind.toLowerCase()==='base table'&&this.mode==='results'&&!this.loading&&!!this.result?.columns.length}
  async execute(operation:(run:string)=>Promise<Result|Result[]>,mode:'structure'|'results'='results'){
  if(this.loading||this.draft)return
- this.mode=mode; this.loading=true; this.error=''; this.stopping=this.stopped=false
+ this.undo=[];this.redo=[];this.mode=mode; this.loading=true; this.error=''; this.stopping=this.stopped=false
  const run=mode==='results'?this.running=crypto.randomUUID():''
- const start=performance.now()
+ const start=this.started=performance.now()
  try{
  const reply=await operation(run),all=Array.isArray(reply)?reply:[reply]
  if(mode==='structure')this.structure=all[0]
@@ -228,6 +246,42 @@ let timer:number
 class Workspace{
  profiles=new Map<string,Connection>()
  tabs:Tab[]=[]
+ closed:Tab[]=[]
+ pending=previousSession()
+ keepSession(on:boolean){
+ localStorage.setItem('restore',on?'1':'0')
+ if(on)return
+ localStorage.removeItem('session')
+ // Tabs read at startup would still open at the next connect.
+ this.pending=[]
+ }
+ remember(){
+ if(localStorage.getItem('restore')==='1')localStorage.setItem('session',JSON.stringify([...bookmarks(this.tabs,this.active),...this.pending]))
+ }
+ async restore(p:Connection){
+ const items=this.pending.filter(x=>x.profile===p.id)
+ this.pending=this.pending.filter(x=>x.profile!==p.id)
+ let active:Tab|undefined
+ for(const item of items){
+ const db=item.database
+ if(!p.databases.includes(db))continue
+ try{
+ if(!p.objects.has(db))await p.load(db)
+ if(item.saved){
+ await this.openQuery(p,{name:item.saved,database:db},item.cursor)
+ }else{
+ const entity=p.objects.get(db)?.find(o=>same(o,item.item))
+ if(!entity)continue
+ const tab=this.add(p,db,entity,undefined,entity.name,true)
+ tab.size=item.size
+ await tab.preview(item.offset)
+ }
+ const tab=this.active
+ if(tab){tab.pinned=item.pinned;tab.cursor=item.cursor;if(item.active)active=tab}
+ }catch{this.toast('Could not restore a tab on '+p.title)}
+ }
+ if(active)this.select(active)
+ }
  // Without an active tab, the Objects tab is showing.
  active?:Tab
  filter=''
@@ -279,7 +333,11 @@ class Workspace{
  if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
  }
  async init(){
- try{for(const profile of await api?.profiles()??[])this.profiles.set(profile.id,new Connection(profile));this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
+ try{for(const profile of await api?.profiles()??[]){
+ const p=new Connection(profile)
+ if(api?.safety)p.safety=await api.safety(p.id)
+ this.profiles.set(p.id,p)
+ }this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
  toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
  close(){this.modal=null}
@@ -321,14 +379,14 @@ class Workspace{
  if(at)return this.add(at.profile,at.database,t?.profile===at.profile&&t.database===at.database?t.object:undefined,text,label)
  }
  tabsOf(p:Connection,{database,name}:SavedQuery){return this.tabs.filter(t=>t.profile===p&&t.database===database&&t.saved===name)}
- async openQuery(p:Connection,query:SavedQuery){
+ async openQuery(p:Connection,query:SavedQuery,cursor=-1){
  const {database,name}=query,[open]=this.tabsOf(p,query)
  if(open)return this.select(open)
  const text=await api!.readQuery(p.id,query),find=p.driver==='mongo'?unpackFind(text):undefined
  const item=find&&(p.objects.get(database)?.find(o=>o.name===find.collection)??{name:find.collection,schema:'',kind:'collection'})
  const t=this.add(p,database,item,find?find.filter:text,name)
  if(find){t.sort=find.sort;t.limit=find.limit}else if(t.mongo)t.operation='command'
- t.saved=name;t.stored=t.body
+ t.cursor=cursor;t.saved=name;t.stored=t.body
  }
  async renameQuery(p:Connection,query:SavedQuery,to:string){
  await api!.renameQuery(p.id,query,to)
@@ -380,6 +438,7 @@ class Workspace{
  this.guideStep('connect')
  // A file only has one database, so there’s nothing to choose.
  if(isLocal(p.driver))await this.database(p,p.databases[0])
+ await this.restore(p)
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
  }
@@ -395,6 +454,7 @@ class Workspace{
  p.objects.delete(db)
  if(this.last?.profile===p&&this.last.database===db)this.last={profile:p,database:''}
  }
+ this.closed=this.closed.filter(t=>t.profile!==p)
  this.remove(tabs)
  }catch(e){this.toast(message(e))}
  }

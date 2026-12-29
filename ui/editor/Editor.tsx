@@ -11,7 +11,7 @@ import {
   drawSelection,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { ensureSyntaxTree,HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { acceptCompletion, autocompletion } from '@codemirror/autocomplete';
 import { json } from '@codemirror/lang-json';
@@ -58,7 +58,7 @@ function extensions(driver:Driver, known:Known = {items:[],fields:new Map()}) {
 }
 function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
-    doc: tab.text,selection:{anchor:tab.text.length},
+    doc: tab.text,selection:{anchor:tab.cursor<0?tab.text.length:Math.min(tab.cursor,tab.text.length)},
     extensions: [
       dialect.of(extensions(tab.profile.driver)),
       theme,
@@ -70,6 +70,19 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
       highlightActiveLineGutter(),
       highlighting,
       keymap.of([
+        {
+          key:'Mod-Shift-Enter',
+          run:({state})=>{
+            if(tab.mongo||tab.designer)return false
+            const {from,to}=state.selection.main
+            if(from!==to){execute(state);return true}
+            const root=ensureSyntaxTree(state,state.doc.length,100)?.topNode
+            const statement=root?.getChildren('Statement').find(node=>node.from<=from&&node.to>=from)
+            if(statement)void run(tab,state.sliceDoc(statement.from,statement.to))
+            else app.toast('Place the cursor inside a SQL statement.')
+            return true
+          },
+        },
         {
           key: 'Mod-Enter',
           run: (view) => {
@@ -104,6 +117,7 @@ import {leave,saveQuery} from '../workspace/Leave'
 
 function updatePosition(t:Tab,s:EditorState){
  const pos=s.selection.main.head,line=s.doc.lineAt(pos)
+ t.cursor=pos
  t.position='Ln '+line.number+', Col '+(pos-line.from+1)
 }
 export function download(text:string,name:string){
@@ -132,12 +146,15 @@ export function Code({driver,text}:{driver:Driver;text:string}){
 export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
- return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
+ return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.toSorted((a,b)=>Number(b.pinned)-Number(a.pinned)).map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
+ <button title={t.pinned?'Unpin tab':'Pin tab'} onClick={()=>t.pinned=!t.pinned}>{t.pinned?'◆':'◇'}</button>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><small className={t.profile.safety.environment}>{t.profile.safety.environment}{t.profile.safety.readOnly?' · RO':''}</small><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
  if(!await leave([t]))return
- void t.stop();app.remove([t])
+ void t.stop()
+ if(!t.designer&&!t.draft){app.closed.unshift(t);app.closed.length=Math.min(app.closed.length,10)}
+ app.remove([t])
  }}/>
  </div>)}</div><Tool id="new-query" name="plus" title="New query tab" onClick={()=>app.query()}/></div>
 })

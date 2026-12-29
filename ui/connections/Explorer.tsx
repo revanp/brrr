@@ -230,8 +230,8 @@ function NameField({label,glyph='folder',initial='',taken=()=>false,save,close}:
 }
 const Profile=observer(function Profile({p}:{p:Connection}){
  return <div>
- <MenuRow style={'tree-profile driver-'+p.driver+(app.place?.profile===p?' current':'')} label={p.name} actions={profileActions(p)} onPointerDown={e=>grab(e,p)}>
- <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
+ <MenuRow style={'tree-profile '+p.safety.environment+' driver-'+p.driver+(app.place?.profile===p?' current':'')} label={p.name} actions={profileActions(p)} onPointerDown={e=>grab(e,p)}>
+ <Row label={p.name} glyph={p.driver} iconClass={'driver-icon '+p.driver} open={p.opened} live={p.connected} meta={app.connecting===p.id?'…':p.safety.environment||undefined} onClick={()=>{if(!p.connected)void connect(p);else p.opened=!p.opened}}/>
  {p.connected&&<Tool name="unplug" title={'Disconnect '+p.name} onClick={()=>app.disconnect(p)}/>}
  </MenuRow>
  <Collapse open={p.opened}>
