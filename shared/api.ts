@@ -34,6 +34,7 @@ export interface Operations {
  apply:Operation<Scope&{edits:Edit[]},null>
  indexes:Operation<Scope,Result>
  foreignKeys:Operations['indexes']
+ relations:Operations['indexes']
  diagram:Operation<Scope,Diagram>
 }
 export interface TransferPlace {connection:string;database:string;schema:string}
@@ -53,6 +54,11 @@ export interface Reply<K extends Op=Op>{data?:Operations[K]['data'];error?:strin
 export interface UpdateInfo{version:string;currentVersion:string;body?:string|null;date?:string|null}
 export interface UpdateProgress{downloaded:number;total?:number|null;stage:'downloading'|'installing'|'restarting'}
 export interface Bridge{
+ safety?(id:string,change?:Safety):Promise<Safety>
+ mcp?(action:string,session?:string,grants?:Grant[]):Promise<AgentState>
+ agentOpened?(run:string,ok:boolean):Promise<void>
+ onPair?(handler:(code:string)=>void):Promise<()=>void>
+ onWorkspace?(handler:(event:AgentEvent)=>void):Promise<()=>void>
  request<K extends Op>(request:Request<K>):Promise<Reply<K>>
  profiles():Promise<Profile[]>
  config(id:string):Promise<Config|null>
@@ -89,3 +95,12 @@ export interface Bridge{
  platform:string
 }
 declare global {interface Window {brrr?:Bridge}}
+
+export interface Safety {environment:string;readOnly:boolean}
+export interface Grant {profile:string;alias:string;data:boolean;workspace:boolean}
+export interface AgentState {
+ enabled:boolean;error?:string;command:string
+ sessions:Record<string,{code:string;grants:Record<string,Grant>;running:Record<string,string>}>
+ activity:{run:string;time:number;session:string;alias:string;tool:string;status:string;duration?:number}[]
+}
+export interface AgentEvent {run:string;profile:string;alias:string;tool:string;table?:string;schema?:string;database:string;query?:string;result?:Result}

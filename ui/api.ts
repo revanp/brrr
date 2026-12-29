@@ -31,6 +31,11 @@ function listenEvent<T>(internals:TauriInternals,event:string,handler:(payload:T
 
 function createTauriBridge(internals:TauriInternals):Bridge{
  return {
+  safety:(id,change)=>internals.invoke("profile_safety",{id,change}),
+  mcp:(action,session,grants)=>internals.invoke("mcp",{action,session,grants}),
+  agentOpened:(run,ok)=>internals.invoke("agent_opened",{run,ok}),
+  onPair:handler=>listenEvent(internals,"agent-pair",handler),
+  onWorkspace:handler=>listenEvent(internals,"agent-workspace",handler),
   request:<K extends Op>(req:Request<K>)=>internals.invoke<Reply<K>>('db_request',{req}),
   profiles:()=>internals.invoke<Profile[]>('profiles_list'),
   config:(id:string)=>internals.invoke<Config|null>('profiles_config',{id}),

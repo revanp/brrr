@@ -66,7 +66,7 @@ export async function apply(target:Target,review:Plan){
  p.schemas.set(name,p.schemas.get(db)??[])
  if(p.objects.has(db))p.objects.set(name,p.objects.get(db)!)
  p.databases=p.databases.map(x=>x===db?name:x)
- related.forEach(t=>t.database=name)
+ for(const t of [...related,...app.closed])if(t.profile===p&&t.database===db)t.database=name
  if(app.last?.profile===p&&app.last.database===db)app.last.database=name
  p.objects.delete(db)
  }

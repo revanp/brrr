@@ -1,7 +1,7 @@
 import {edits} from './data'
 import {app,type Draft,type Tab} from '../workspace/model'
 
-function draft(t:Tab,next:Draft){t.draft=edits(t.result!,next).length?next:undefined}
+function draft(t:Tab,next:Draft){t.stage(edits(t.result!,next).length?next:undefined)}
 /** Sets the focused cell to NULL, which typing can’t do. */
 export function clear(t:Tab){
  const data=t.draft??t.result

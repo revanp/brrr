@@ -1,6 +1,6 @@
 [package]
 name = "brrr"
-version = "0.5.2"
+version = "0.6.0"
 description = "A desktop workspace for MySQL, PostgreSQL and MongoDB"
 authors = ["Brrr"]
 edition = "2021"
@@ -16,7 +16,9 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "io-util", "io-std", "net", "rt", "macros", "time"] }
+uuid = { version = "1", features = ["v4"] }
+dirs = "7"
 
 [profile.release]
 opt-level = "z"
@@ -24,3 +26,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+tempfile = "3"

@@ -79,6 +79,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres',initialFolder
  if(p)app.remove(tabs)
  app.keepFolders()
  const next=new Connection(profile)
+ if(api.safety)next.safety=await api.safety(profile.id)
  app.profiles.set(profile.id,next);app.firstRun=false;app.close()
  if(!persistent)app.toast('Keyring unavailable. Re-enter details after restart.')
  await connect(next)

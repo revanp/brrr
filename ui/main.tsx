@@ -3,10 +3,11 @@ import '@fontsource-variable/geist-mono/index.css'
 import {createRoot} from 'react-dom/client'
 import {useEffect,useState} from 'react'
 import {observer} from 'mobx-react-lite'
+import {agentEvents} from './workspace/Agents'
 import {app} from './workspace/model'
 import {History,Palette} from './workspace/Commands'
 import {prefs,Preferences} from './workspace/Preferences'
-import {UpdateDialog,updates} from './workspace/Updates'
+import {announce,UpdateDialog,updates} from './workspace/Updates'
 import {NoTabs} from './workspace/NoTabs'
 import {Objects} from './workspace/Objects'
 import {Editor,Tabs} from './editor/Editor'
@@ -36,6 +37,7 @@ function keys(e:KeyboardEvent){
  if(!(e.ctrlKey||e.metaKey))return
  const t=app.active
  switch(e.key.toLowerCase()){
+ case 't':if(!e.shiftKey)return;app.reopen();break
  case 'k':palette();break
  case 's':if(t&&!t.designer&&(!t.browser||t.mongo))void saveQuery(t);break
  case '.':if(!t?.running)return;void t.stop();break
@@ -77,9 +79,10 @@ const App=observer(function App(){
  {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}{app.prompt}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)
-void app.init()
+const ready=app.init()
 void api?.onClose(async()=>{
  if(current.wizard?.running&&!await ask('A transfer is still running. Stop it and quit?'))return
- if(await leave(app.tabs))await api?.window('destroy')
+ if(await leave(app.tabs)){app.remember();await api?.window('destroy')}
 })
-void updates.init()
+void Promise.all([ready,updates.init()]).then(()=>{if(app.loaded)announce()})
+agentEvents()

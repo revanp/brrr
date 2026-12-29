@@ -1,11 +1,17 @@
 import { ask,get } from '../api'
 import { app,type Tab } from '../workspace/model'
 import { writeProblem } from '../results/data'
+import { mayWrite,unfiltered } from './statement'
 
 export async function run(t:Tab,query:string){
  query=query.trim()
  if(t.loading||t.draft||!t.profile.connected)return
  if(!query)return app.toast('Enter a query first.')
+ if(!t.mongo){
+ const broad=unfiltered(t.profile.driver,query)
+ const production=t.profile.safety.environment==='Production'&&mayWrite(t.profile.driver,query)
+ if((broad||production)&&!await ask((broad?'UPDATE or DELETE without WHERE. ':'')+'Run on '+t.profile.title+' / '+t.database+'?'))return
+ }
  if(t.operation==='command'&&(!await ask('Execute this MongoDB command on '+t.profile.title+' / '+t.database+'?')||t.loading))return
  if(t.mongo&&t.operation==='query'&&(!Number.isInteger(t.limit)||t.limit<1||t.limit>500))return app.toast('Limit must be 1–500.')
  const {profile,database,object:item,operation,limit,sort}=t

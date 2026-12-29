@@ -95,6 +95,12 @@ pub fn handle(
             &req.object,
             control,
         ),
+        "relations"=>list(&conn,r#"-- A reference keeps the case it was written in, which can differ from the table's own.
+            SELECT f.id,'main',t.name,f."from",'main',coalesce(r.name,f."table"),
+                coalesce((SELECT name FROM pragma_table_xinfo(f."table") WHERE iif(f."to" IS NULL, pk=f.seq+1, name=f."to" COLLATE NOCASE)),f."to")
+            FROM pragma_table_list t JOIN pragma_foreign_key_list(t.name) f
+                LEFT JOIN pragma_table_list r ON r.schema='main' AND r.name=f."table" COLLATE NOCASE
+            WHERE t.schema='main' AND (t.name=?1 OR f."table"=?1 COLLATE NOCASE) ORDER BY t.name,f.id,f.seq"#,&req.object,control),
         "foreignKeys" => list(
             &conn,
             "SELECT 'foreign key ' || (id + 1) AS constraint_name,
@@ -128,7 +134,21 @@ pub fn handle(
                 control
             )?))
         }
-        "query" | "run" => {
+        "safeQuery"|"safeRun"|"safeExplain"=>{
+            use rusqlite::hooks::{AuthAction,AuthContext,Authorization};
+            conn.authorizer(Some(|ctx:AuthContext<'_>| match ctx.action {
+                AuthAction::Select|AuthAction::Read{..}|AuthAction::Recursive=>Authorization::Allow,
+                AuthAction::Function{function_name} if matches!(function_name.to_ascii_lowercase().as_str(),"sum"|"avg"|"count"|"min"|"max"|"lower"|"upper"|"length"|"like"|"coalesce"|"date"|"round"|"abs")=>Authorization::Allow,
+                _=>Authorization::Deny
+            })).map_err(error)?;
+            let sql=if req.action=="safeExplain"{format!("EXPLAIN QUERY PLAN {}",req.query)}else{req.query.clone()};
+            let mut batch=Batch::new(&conn,&sql);
+            let mut stmt=batch.next().map_err(error)?.ok_or("Empty query")?;
+            if !stmt.readonly()||batch.next().map_err(error)?.is_some(){return Err("Expected one read-only query".into())}
+            let result=read(&mut stmt,&[],ROW_LIMIT,control)?;
+            Ok(if req.action=="safeRun"{json!([result])}else{json!(result)})
+        }
+        "query" | "run" | "catalog" => {
             let results = run(&conn, &req.query, control)?;
             Ok(if req.action == "run" {
                 json!(results)

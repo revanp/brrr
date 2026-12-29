@@ -20,17 +20,17 @@ export function Review({t}:{t:Tab}){
  setBusy(true)
  try{
  await get('apply',{...t.scope,edits:changes})
- t.draft=undefined;app.close();void t.preview(t.offset)
+ t.undo=[];t.redo=[];t.draft=undefined;app.close();void t.preview(t.offset)
  }catch(e){fail(message(e));check(false)}finally{setBusy(false)}
  }
  return <Dialog title="Review changes" kind="wide" busy={busy}><div className="dialog-form"><div className="form-body">
- <p>Changes to <strong>{t.object?.name}</strong> in {[t.profile.name,t.database,t.object?.schema].filter(Boolean).join(' / ')}.</p>
+ <p>Changes to <strong>{t.object?.name}</strong> in {[t.profile.title,t.database,t.object?.schema].filter(Boolean).join(' / ')}.</p>
  {changes.map(({i,before,values,remove})=><section key={i} className="grid-box"><h3 className={remove?'danger':undefined}>{before?(remove?'Delete':'Update')+' record '+String(before.id??i+1):'Insert record'}</h3>
  <Grid data={remove?{columns:['Field','Value'],rows:Object.entries(before!)}:{columns:['Field','Before','After'],rows:Object.entries(values).map(([key,v])=>[key,before?.[key],v])}}/></section>)}
  {sql&&<><h3>SQL preview</h3><pre>{sql}</pre><label className="toggle"><input type="checkbox" checked={checked} onChange={e=>check(e.target.checked)}/>I confirm these changes</label></>}
  </div>
  <div id="form-feedback" data-tone="err" role="status">{error&&<><strong>We couldn’t save these changes.</strong><code>{error}</code></>}</div>
- <div className="dialog-actions"><button disabled={busy} className="button aside" onClick={()=>{t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></div></Dialog>
+ <div className="dialog-actions"><button disabled={busy} className="button aside" onClick={()=>{t.undo=[];t.redo=[];t.draft=undefined;app.close()}}>Discard</button><button className="button" disabled={busy} onClick={app.close}>Back</button><button className="button primary" disabled={busy||!checked} onClick={commit}>Commit changes</button></div></div></Dialog>
 }
 export const Compare=observer(function Compare({t}:{t:Tab}){
  const a=t.checkpoint,b=t.latest,name=t.frozenAt||t.results.length>1?'Result '+(t.frozenAt+1):''

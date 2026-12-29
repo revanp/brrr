@@ -4,6 +4,15 @@ Run `bun install --frozen-lockfile` to install the tools and enable Husky. Run `
 
 The main branch requires the Linux, macOS and database checks. Browser tests run inside the Linux check. Copilot review is advisory and depends on author eligibility. Packaging and releases stay on their existing triggers.
 
+## Feature PRs
+
+CI checks the diff from the merge base for PR titles starting with `feat:` or `feat(scope):`, including breaking changes marked with `!`. Add or extend both kinds of tests in the same PR. Run the check locally against your committed changes with `bun scripts/feature-tests.ts "feat: example" origin/main HEAD`.
+
+- Unit tests use `test(...)` in `tests/*.test.ts` or Rust test functions under a crate’s `src/`.
+- Integration tests use `tests/*.integration.test.ts`, Playwright specs in `e2e/`, or Rust test functions in a crate’s `tests/`. Existing Bun cases gated on PostgreSQL, MySQL or MariaDB with `test.skipIf` also count as integration tests.
+
+The check looks for added lines in test cases using these conventions. Reviewers still verify that assertions exercise the feature and that the relevant suites ran. A changed helper alone may need an explicit test case.
+
 ## Browser tests
 
 ```sh

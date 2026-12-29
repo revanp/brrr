@@ -403,9 +403,10 @@ dependencies = [
 
 [[package]]
 name = "brrr"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "brrr-engine",
+ "dirs",
  "serde",
  "serde_json",
  "tauri",
@@ -413,12 +414,14 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
 name = "brrr-engine"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "csv",
