@@ -57,7 +57,8 @@ function depth(list:string[]){
 }
 const routine=(list:string[])=>list[0]==='create'&&/^(trigger|procedure|function|event)$/.test(list.find(w=>/^(table|view|index|schema|database|type|user|role|trigger|procedure|function|event)$/.test(w))??'')||list[0]==='begin'&&list[1]==='not'
 /** The statement at a position. The body of a trigger or procedure belongs to it, although its parts end in semicolons too. */
-export function statementAt(driver:Driver,sql:string,at:number){
+export function statementAt(driver:Driver,sql:string,at:number,end=at){
+ if(end!==at)return sql.slice(at,end)
  const all=dialectOf(driver).language.parser.parse(sql).topNode.getChildren('Statement')
  for(let i=0;i<all.length;i++){
  const {from}=all[i],first=words(sql,all[i])

@@ -56,6 +56,13 @@ const highlighting = syntaxHighlighting(
 function extensions(driver:Driver, known:Known = {items:[],fields:new Map()}) {
   return driver === 'mongo' ? json() : sqlSupport(driver, known);
 }
+function runCurrent(tab:Tab,state:EditorState){
+ const {from,to}=state.selection.main
+ const statement=statementAt(tab.profile.driver,state.doc.toString(),from,to)
+ if(statement)void run(tab,statement)
+ else app.toast('Place the cursor inside a complete SQL statement, or select what to run.')
+}
+
 function editorState(tab:Tab,execute: (state: EditorState) => void) {
   return EditorState.create({
     doc: tab.text,selection:{anchor:tab.cursor<0?tab.text.length:Math.min(tab.cursor,tab.text.length)},
@@ -74,11 +81,7 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
           key:'Mod-Shift-Enter',
           run:({state})=>{
             if(tab.mongo||tab.designer)return false
-            const {from,to}=state.selection.main
-            if(from!==to){execute(state);return true}
-            const statement=statementAt(tab.profile.driver,state.doc.toString(),from)
-            if(statement)void run(tab,statement)
-            else app.toast('Place the cursor inside a complete SQL statement, or select what to run.')
+            runCurrent(tab,state)
             return true
           },
         },
@@ -200,6 +203,7 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
 {(!t.browser||t.mongo)&&<Tool id="keep-query" title={'Save query ('+(mac?'⌘':'Ctrl')+' + S)'} name="save" onClick={()=>void saveQuery(t)}/>}
  <Tool id="save-file" title="Export as a file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
  <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
+ {!t.mongo&&!t.running&&<button id="run-current" className="button" title={'Run Current Statement ('+(mac?'Cmd':'Ctrl')+' + Shift + Enter)'} disabled={!t.profile.connected||t.loading||!!t.draft} onClick={()=>runCurrent(t,view.current!.state)}><Icon name="play"/>Run Current Statement</button>}
  {t.running?<button className="button" id="stop" title={'Stop ('+(mac?'⌘':'Ctrl')+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
