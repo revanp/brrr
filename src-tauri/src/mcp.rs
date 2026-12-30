@@ -64,6 +64,7 @@ pub struct Hub {
 }
 #[derive(Serialize)]
 struct Session {
+    client: Option<String>,
     code: String,
     #[serde(skip)]
     started: Instant,
@@ -78,6 +79,12 @@ pub struct Grant {
     workspace: bool,
     #[serde(default)]
     driver: String,
+}
+
+fn client_name(params: &Value) -> Option<String> {
+    let name = params["clientInfo"]["name"].as_str()?.trim();
+    (!name.is_empty() && name.chars().count() <= 64 && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
 }
 
 fn now() -> u128 {
@@ -384,6 +391,7 @@ async fn serve<R: tauri::Runtime>(
                         hub.sessions.insert(
                             key.into(),
                             Session {
+                                client: client_name(params),
                                 code: code.clone(),
                                 started: Instant::now(),
                                 grants: HashMap::new(),
@@ -732,6 +740,18 @@ mod tests {
     use tauri::Listener;
 
     #[test]
+    fn client_labels_are_optional_and_bounded() {
+        for name in [
+            json!(null),
+            json!(" "),
+            json!("a\nb"),
+            json!("x".repeat(65)),
+        ] {
+            assert_eq!(client_name(&json!({"clientInfo":{"name":name}})), None);
+        }
+    }
+
+    #[test]
     fn tools_never_accept_profile_config() {
         let list = tools();
         for tool in list["tools"].as_array().unwrap() {
@@ -783,9 +803,12 @@ mod tests {
         assert!(rpc!("initialize", json!({}))["error"].is_object());
         mcp(app.clone(), "enable".into(), None, None).await.unwrap();
         assert_eq!(
-            rpc!("initialize", json!({}))["result"]["serverInfo"]["name"],
+            rpc!("initialize", json!({"clientInfo":{"name":" Codex "}}))["result"]["serverInfo"]
+                ["name"],
             "Brrr"
         );
+        let status = mcp(app.clone(), "status".into(), None, None).await.unwrap();
+        assert_eq!(status["sessions"]["session"]["client"], "Codex");
         let list = json!({"name":"list_connections"});
         assert_eq!(rpc!("tools/call", &list)["result"]["isError"], true);
         let grant = Grant {
@@ -813,6 +836,7 @@ mod tests {
         app.state::<Mutex<Hub>>().lock().unwrap().sessions.insert(
             "metadata".into(),
             Session {
+                client: None,
                 code: "test".into(),
                 started: Instant::now(),
                 grants: HashMap::from([("meta".into(), schema)]),
