@@ -1424,6 +1424,31 @@ async fn mongo_documents(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn cancel_only_signals_the_requested_query() {
+        let server = Server::new();
+        let first = Arc::new(Notify::new());
+        let second = Arc::new(Notify::new());
+        server.runs.lock().unwrap().extend([
+            ("first".into(), first.clone()),
+            ("second".into(), second.clone()),
+        ]);
+        for (run, found) in [("unknown", false), ("first", true)] {
+            let req = serde_json::from_value(json!({"action":"cancel","run":run})).unwrap();
+            assert_eq!(server.handle(req).await.unwrap(), found);
+        }
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, first.notified())
+                .await
+                .is_ok()
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, second.notified())
+                .await
+                .is_err()
+        );
+    }
+
     #[test]
     fn editing_a_document_keeps_every_number_type() {
         let original = doc! {
