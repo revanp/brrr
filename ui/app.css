@@ -2211,6 +2211,8 @@ dialog.transfer{width:min(1040px,calc(100vw - 32px))}
 .settings section input {min-width:0}
 .agents p {line-height:1.5;overflow-wrap:anywhere}
 .data-grid .related {display:inline-block;vertical-align:middle;margin-left:8px;color:var(--accent);padding:0 4px}
+/* Arrow keys must not leave the cell under the header. */
+.data-grid td {scroll-margin-top:48px}
 .data-grid .wide-col {max-width:none}
 .data-grid .fixed-col {position:sticky;left:0;background:var(--panel);z-index:2}
 .data-grid th.fixed-col {z-index:4}

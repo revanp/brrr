@@ -1107,6 +1107,22 @@ async fn read_only_postgres_takes_formatted_and_explained_reads() {
 
 #[tokio::test]
 #[ignore = "needs servers"]
+async fn mysql_foreign_keys_name_their_target() {
+    let db = Db::open("mysql").await;
+    db.run("DROP TABLE IF EXISTS fk_child, fk_parent; CREATE TABLE fk_parent(id int PRIMARY KEY); CREATE TABLE fk_child(parent int, CONSTRAINT fk_named FOREIGN KEY(parent) REFERENCES fk_parent(id))").await.unwrap();
+    let keys = db
+        .send(json!({"action":"foreignKeys","object":"fk_child"}))
+        .await
+        .unwrap();
+    let definition = keys["rows"][0][1].as_str().unwrap();
+    assert!(
+        definition.starts_with("parent REFERENCES ") && definition.ends_with(".fk_parent.id"),
+        "{definition}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
 async fn a_failed_page_says_what_is_wrong() {
     let db = Db::open("postgres").await;
     db.run("DROP TABLE IF EXISTS unsortable; CREATE TABLE unsortable(data json)")

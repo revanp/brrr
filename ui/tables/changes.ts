@@ -112,7 +112,7 @@ export async function applyChanges(t:Tab,{steps}:Changes){
  if(!updated)throw Error('Object missing from explorer')
  for(const other of app.tabs)if(other!==t&&other.profile===p&&other.database===db&&same(other.object,item)){
  other.object=updated;other.structure=undefined;other.mode='results'
- if(other.browser){other.label=name;void other.preview(other.offset)}
+ if(other.browser){other.label=name;other.described='';void other.preview(other.offset)}
  }
  t.object=updated;t.label=name
  const fresh=await read(t),triggers=d.triggers
