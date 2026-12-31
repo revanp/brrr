@@ -769,6 +769,7 @@ form input {
   border-radius: 8px;
   box-shadow: 0 8px 20px #0006;
   display: none;
+  cursor: pointer;
 }
 #toast.visible {
   display: block;
@@ -2209,6 +2210,8 @@ dialog.transfer{width:min(1040px,calc(100vw - 32px))}
 .settings section {padding:10px 0;border-bottom:1px solid var(--line)}
 .settings section select {margin:6px}
 .settings section input {min-width:0}
+.settings .toggle {flex:none}
+.settings .toggle input {flex:none;min-width:auto}
 .agents p {line-height:1.5;overflow-wrap:anywhere}
 .data-grid .related {display:inline-block;vertical-align:middle;margin-left:8px;color:var(--accent);padding:0 4px}
 /* Arrow keys must not leave the cell under the header. */
