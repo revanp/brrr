@@ -560,3 +560,33 @@ test('a pairing code stays until it is approved and old MCP errors go away',asyn
  await app.clock.runFor(1500)
  await expect(panel.locator('.danger')).toHaveCount(0)
 })
+
+test('stopping a background query leaves the current query running',async({app})=>{
+ await connect(app)
+ await app.evaluate(()=>{
+  const bridge=window as unknown as {requestEngine:(req:{action:string,run:string})=>Promise<unknown>}
+  const original=bridge.requestEngine
+  const pending=new Map<string,()=>void>()
+  bridge.requestEngine=async req=>{
+   if(req.action==='run')return new Promise(resolve=>pending.set(req.run,()=>resolve({error:'Query stopped.'})))
+   if(req.action==='cancel'){
+    pending.get(req.run)?.()
+    return {data:pending.delete(req.run)}
+   }
+   return original(req)
+  }
+ })
+ for(const n of [1,2]){
+  await app.locator(n===1?'#newQuery':'#new-query').click()
+  await app.locator('.cm-content').first().fill('SELECT '+n)
+  await app.locator('#run').click()
+ }
+ const stops=app.locator('#tabs button[title^="Stop "]')
+ await expect(stops).toHaveCount(2)
+ await stops.first().click()
+ await expect(stops).toHaveCount(1)
+ await expect(app.locator('.query-tab.active button[title^="Stop "]')).toBeEnabled()
+ await stops.click()
+ await expect(app.locator('#output')).toContainText('Query stopped')
+ await expect(stops).toHaveCount(0)
+})

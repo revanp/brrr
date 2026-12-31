@@ -152,6 +152,7 @@ export const Tabs=observer(function Tabs(){
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.toSorted((a,b)=>Number(b.pinned)-Number(a.pinned)).map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
  <Tool name={t.pinned?'pinned':'pin'} title={t.pinned?'Unpin tab':'Pin tab'} onClick={()=>t.pinned=!t.pinned}/>
  <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><small className={t.profile.safety.environment}>{t.profile.safety.environment}{t.profile.safety.readOnly?' · RO':''}</small><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
+ {t.running&&<Tool name="stop" title={'Stop '+t.label} disabled={t.stopping} onClick={()=>void t.stop()}/>}
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
  if(!await leave([t]))return
