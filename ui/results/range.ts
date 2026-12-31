@@ -59,8 +59,10 @@ export function clipboard(format:string,columns:string[],rows:unknown[][],driver
  }).join('\n')
  }
  if(format==='Markdown')return [columns,columns.map(()=>'---'),...rows].map(row=>'| '+row.map(c=>(c===undefined?'DEFAULT':display(c)).replaceAll('|','\\|').replaceAll('\n','<br>')).join(' | ')+' |').join('\n')
- if(format==='CSV')return Papa.unparse([columns,...rows])
- const text=Papa.unparse(rows,{delimiter:'\t'})
+ // Papa would write a nested value as [object Object].
+ const cells=rows.map(row=>row.map(v=>v!==null&&typeof v==='object'?display(v):v))
+ if(format==='CSV')return Papa.unparse([columns,...cells])
+ const text=Papa.unparse(cells,{delimiter:'\t'})
  copied={text:plain(text),rows}
  return text
 }

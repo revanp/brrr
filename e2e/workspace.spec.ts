@@ -22,7 +22,7 @@ const test=base.extend<{app:Page}>({
     const callbacks:((event:unknown)=>void)[]=[],opened:unknown[]=[]
     Object.assign(window,{opened,queries,listeners:{},__TAURI_INTERNALS__:{
      transformCallback:(callback:(event:unknown)=>void)=>callbacks.push(callback)-1,
-     async invoke(command:string,args:{name:string,text:string,replace:boolean,event:string,handler:number,change?:typeof safety,profile:Record<string,unknown>,req:{action:string}}){
+     async invoke(command:string,args:{name:string,text:string,replace:boolean,event:string,handler:number,change?:typeof safety,action:string,profile:Record<string,unknown>,req:{action:string}}){
       switch(command){
        case 'profiles_list':{
         const saved=sessionStorage.getItem('testProfile')
@@ -36,6 +36,13 @@ const test=base.extend<{app:Page}>({
        case 'profiles_save':profile=args.profile;sessionStorage.setItem('testProfile',JSON.stringify({id:profile.id,name:profile.name,driver:profile.driver}));return {persistent:true}
        case 'profile_safety':if(args.change)safety=args.change;return safety
        case 'plugin:event|listen':Object.assign((window as unknown as {listeners:object}).listeners,{[args.event]:callbacks[args.handler]});return 1
+       case 'profiles_remove':sessionStorage.removeItem('testProfile');return
+       case 'mcp':{
+        const {agents}=window as unknown as {agents?:(action:string)=>unknown}
+        if(!agents)throw Error('Unexpected IPC mcp')
+        return agents(args.action)
+       }
+       case 'window_action':return
        case 'agent_opened':opened.push(args);return
        case 'app_version':return '0.6.0'
        case 'check_update':return null
@@ -60,6 +67,18 @@ const test=base.extend<{app:Page}>({
   }finally{engine.stdin.end()}
  },
 })
+
+async function run(app:Page,sql:string){
+ await app.locator('#newQuery').click()
+ await app.locator('.cm-content').first().fill(sql)
+ await app.locator('#run').click()
+ await expect(app.locator('#result-status')).not.toContainText(/Ready|Running|Working/)
+}
+async function openTable(app:Page,name:string){
+ await app.getByRole('tab',{name:'Objects'}).click()
+ await app.locator('.objects-row').filter({hasText:name}).dblclick()
+ await expect(app.locator('#output tbody tr').first()).toBeVisible()
+}
 
 async function chooseDatabase(page:Page){
  await page.getByRole('button',{name:'Let’s go'}).click()
@@ -397,4 +416,103 @@ test('record and zoom buttons are named for assistive technology',async({app})=>
  await expect(canvas).toHaveCSS('zoom','0.9')
  await app.getByRole('button',{name:'Zoom in'}).click()
  await expect(canvas).toHaveCSS('zoom','1')
+})
+
+test('deleting covers every selected row, and only those',async({app})=>{
+ await connect(app)
+ await run(app,"INSERT INTO authors VALUES(2,'Bo'),(3,'Cy')")
+ await expect(app.locator('#result-status')).toHaveText(/2 rows affected/)
+ await openTable(app,'authors')
+ const rows=app.locator('#output tbody tr'),numbers=app.locator('#output td.row-number'),button=app.locator('#deleteRow')
+ await numbers.nth(0).click()
+ await numbers.nth(1).click({modifiers:['Shift']})
+ await button.click()
+ await expect(rows).toHaveClass([/removed/,/removed/,/^(?!.*removed)/])
+ await numbers.nth(0).click()
+ await numbers.nth(1).click({modifiers:['Shift']})
+ await expect(button).toHaveText('Keep 2 rows')
+ await button.click()
+ await expect(app.locator('#pending')).toHaveCount(0)
+ // A new row disappears while the saved one next to it is only marked.
+ await app.locator('#addRow').click()
+ await app.keyboard.press('Escape')
+ await expect(app.locator('td.focused').locator('xpath=..')).toHaveCount(1)
+ await expect(rows).toHaveCount(4)
+ await numbers.nth(2).click()
+ await numbers.nth(3).click({modifiers:['Shift']})
+ await rows.nth(2).locator('td').nth(1).click({button:'right'})
+ await app.getByRole('button',{name:'Delete 2 rows'}).last().click()
+ await expect(rows).toHaveClass([/^(?!.*removed)/,/^(?!.*removed)/,/removed/])
+ await app.getByRole('button',{name:'Review changes'}).click()
+ await app.getByLabel('I confirm these changes').check()
+ await app.getByRole('button',{name:'Commit changes'}).click()
+ await expect(app.locator('#output tbody tr td:nth-child(3)')).toHaveText(['Alice','Bo'])
+})
+test('adding a row drops the earlier selection and shows its defaults',async({app})=>{
+ await connect(app)
+ await openTable(app,'notes')
+ await expect(app.locator('#result-count')).toHaveText('1 row')
+ await app.locator('#output td.row-number').first().click()
+ await app.locator('#addRow').click()
+ await app.keyboard.press('Escape')
+ await expect(app.locator('#output tbody tr').first().locator('.focused')).toHaveCount(0)
+ await app.locator('#inspect').click()
+ await expect(app.locator('#inspector')).toContainText('DEFAULT')
+})
+test('arrow keys keep the selected cell in view',async({app})=>{
+ await connect(app)
+ await run(app,'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100) SELECT i,i AS copy FROM n')
+ const cell=app.locator('#output td.focused'),panel=app.locator('#output')
+ await app.locator('#output tbody tr').first().locator('td').nth(1).click()
+ const inside=async()=>{
+ const [a,b,head]=await Promise.all([cell.boundingBox(),panel.boundingBox(),app.locator('#output thead th').first().boundingBox()])
+ return a!.y>=head!.y+head!.height-1&&a!.y+a!.height<=b!.y+b!.height+1
+ }
+ for(let i=0;i<60;i++)await app.keyboard.press('ArrowDown')
+ await expect(cell).toHaveText('61')
+ expect(await inside()).toBe(true)
+ for(let i=0;i<50;i++)await app.keyboard.press('ArrowUp')
+ await expect(cell).toHaveText('11')
+ expect(await inside()).toBe(true)
+})
+test('the inspector shows both columns when a JOIN repeats a name',async({app})=>{
+ await connect(app)
+ await run(app,'SELECT a.id,b.id FROM authors a JOIN articles b ON b.author=a.id')
+ await app.locator('#inspect').click()
+ await expect(app.locator('#inspector pre')).toHaveText(['1','5'])
+})
+test('paging does not read the table structure again, but Refresh does',async({app})=>{
+ await connect(app)
+ await run(app,'WITH RECURSIVE n(i) AS (SELECT 10 UNION ALL SELECT i+1 FROM n WHERE i<90) INSERT INTO authors SELECT i,i FROM n')
+ await app.evaluate(()=>{
+ const bridge=window as unknown as {asked:string[];requestEngine:(r:{action:string})=>Promise<unknown>},send=bridge.requestEngine
+ bridge.asked=[]
+ bridge.requestEngine=r=>{bridge.asked.push(r.action);return send(r)}
+ })
+ const asked=()=>app.evaluate(()=>(window as unknown as {asked:string[]}).asked.filter(a=>a==='structure'||a==='relations').length)
+ await openTable(app,'authors')
+ await expect.poll(asked).toBe(2)
+ await app.locator('#next').click()
+ await expect(app.locator('#page')).toHaveText('Page 2')
+ await expect(app.locator('#output td.row-number').first()).toHaveText('51')
+ expect(await asked()).toBe(2)
+ await app.getByRole('button',{name:/^Refresh/}).first().click()
+ await expect.poll(asked).toBe(4)
+})
+test('removing a connection also forgets its tabs from the last session',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await app.evaluate(()=>{
+ const profile=JSON.parse(sessionStorage.getItem('testProfile')!)
+ localStorage.setItem('restore','1')
+ localStorage.setItem('session',JSON.stringify([{profile:profile.id,database:'main',saved:'gone',size:50,offset:0,pinned:false,active:true,cursor:0}]))
+ })
+ await app.reload()
+ app.on('dialog',d=>void d.accept())
+ await app.locator('.tree-profile .tree-row').first().click({button:'right'})
+ await app.getByRole('button',{name:/Remove|Delete/}).click()
+ await expect(app.locator('.tree-profile')).toHaveCount(0)
+ // The session is written when the window closes.
+ await app.evaluate(()=>(window as unknown as {listeners:Record<string,(e:unknown)=>void>}).listeners['tauri://close-requested']({payload:null}))
+ await expect.poll(()=>app.evaluate(()=>localStorage.getItem('session'))).toBe('[]')
 })

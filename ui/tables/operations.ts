@@ -105,7 +105,7 @@ export async function apply(target:Target,review:Plan){
  for(const t of related){
  if(t.designer)continue
  t.object=updated;t.structure=undefined;t.mode='results'
- if(t.browser){t.label=updated.name;void t.preview(t.offset)}
+ if(t.browser){t.label=updated.name;t.described='';void t.preview(t.offset)}
  }
  }catch(e){app.toast('Saved. Refresh explorer: '+message(e))}
 }
