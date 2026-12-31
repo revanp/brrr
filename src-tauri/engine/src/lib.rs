@@ -15,7 +15,7 @@ pub mod workspace;
 
 pub use profiles::{redact_secrets, ProfileStore};
 pub use queries::QueryStore;
-pub use server::Server;
+pub use server::{Server, QUERY_ERROR};
 pub use transfer::{Progress, Transfer};
 pub use transfers::{SavedTransfer, TransferStore};
 pub use types::{

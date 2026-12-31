@@ -1,4 +1,4 @@
-use crate::server::primary;
+use crate::server::{primary, QUERY_ERROR};
 use crate::stop::{Control, Stop};
 use crate::types::{Entity, QueryResult, Request, ROW_LIMIT};
 use crate::workspace::{build_diagram, page_size, plan_edit, plan_page, Column};
@@ -141,11 +141,12 @@ pub fn handle(
                 AuthAction::Function{function_name} if matches!(function_name.to_ascii_lowercase().as_str(),"sum"|"avg"|"count"|"min"|"max"|"lower"|"upper"|"length"|"like"|"coalesce"|"date"|"round"|"abs")=>Authorization::Allow,
                 _=>Authorization::Deny
             })).map_err(error)?;
+            let mistake=|e:rusqlite::Error|format!("{QUERY_ERROR}{}",control.sqlite_error(&e));
             let sql=if req.action=="safeExplain"{format!("EXPLAIN QUERY PLAN {}",req.query)}else{req.query.clone()};
             let mut batch=Batch::new(&conn,&sql);
-            let mut stmt=batch.next().map_err(error)?.ok_or("Empty query")?;
-            if !stmt.readonly()||batch.next().map_err(error)?.is_some(){return Err("Expected one read-only query".into())}
-            let result=read(&mut stmt,&[],ROW_LIMIT,control)?;
+            let mut stmt=batch.next().map_err(mistake)?.ok_or_else(||format!("{QUERY_ERROR}Empty query"))?;
+            if !stmt.readonly()||batch.next().map_err(mistake)?.is_some(){return Err(format!("{QUERY_ERROR}Expected one read-only query"))}
+            let result=read(&mut stmt,&[],ROW_LIMIT,control).map_err(|e|format!("{QUERY_ERROR}{e}"))?;
             Ok(if req.action=="safeRun"{json!([result])}else{json!(result)})
         }
         "query" | "run" | "catalog" => {

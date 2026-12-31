@@ -1,5 +1,5 @@
 use super::AppState;
-use brrr_engine::Request;
+use brrr_engine::{Request, QUERY_ERROR};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -402,7 +402,7 @@ async fn serve<R: tauri::Runtime>(
                             let reply = dispatch(&app, &key, &v).await;
                             let text = match &reply {
                                 Ok(val) => val.to_string(),
-                                Err(err) => err.to_string(),
+                                Err(err) => err.clone(),
                             };
                             let _=send.send(json!({"jsonrpc":"2.0","id":v["id"],"result":{"isError":reply.is_err(),"content":[{"type":"text","text":text}]}})).await;
                         });
@@ -427,7 +427,7 @@ async fn dispatch<R: tauri::Runtime>(
     app: &AppHandle<R>,
     key: &str,
     v: &Value,
-) -> Result<Value, &'static str> {
+) -> Result<Value, String> {
     let name = v["params"]["name"].as_str().ok_or("Missing tool")?;
     let args = &v["params"]["arguments"];
     let state = app.state::<Mutex<Hub>>();
@@ -438,7 +438,7 @@ async fn dispatch<R: tauri::Runtime>(
         let mut hub = state.lock().unwrap();
         let s = hub.sessions.get_mut(key).ok_or("Session closed")?;
         if s.grants.is_empty() {
-            return Err("Approve pairing in Brrr Preferences first");
+            return Err("Approve pairing in Brrr Preferences first".into());
         }
         if name == "list_connections" {
             let entries=s.grants.iter().map(|(id,g)|json!({"connection":id,"alias":g.alias,"driver":g.driver,"read":g.data,"workspace":g.workspace,
@@ -459,7 +459,7 @@ async fn dispatch<R: tauri::Runtime>(
             || s.running.len() >= 8
             || s.running.contains_key(&rid)
         {
-            return Err("Invalid or busy request");
+            return Err("Invalid or busy request".into());
         }
         s.running.insert(rid.clone(), run.clone());
         let code = s.code.clone();
@@ -471,7 +471,7 @@ async fn dispatch<R: tauri::Runtime>(
         .await
         .and_then(|value| {
             if value.to_string().len() > 1024 * 1024 {
-                Err("Response exceeds 1 MiB. Request fewer rows.")
+                Err("Response exceeds 1 MiB. Request fewer rows.".into())
             } else {
                 Ok(value)
             }
@@ -494,7 +494,7 @@ async fn dispatch<R: tauri::Runtime>(
         .is_some_and(|s| s.running.remove(&rid).as_ref() == Some(&run));
     if let Some(entry) = hub.activity.iter_mut().find(|e| e["run"] == run) {
         entry["duration"] = json!(start.elapsed().as_millis());
-        entry["status"] = json!(if matches!(result, Err("Query stopped")) {
+        entry["status"] = json!(if matches!(&result, Err(e) if e == "Query stopped") {
             "Stopped"
         } else if !active {
             "Stopped waiting"
@@ -505,7 +505,7 @@ async fn dispatch<R: tauri::Runtime>(
         });
     }
     if !active {
-        return Err("Cancelled");
+        return Err("Cancelled".into());
     }
     let result = result?;
     if result["opened"] == true
@@ -524,7 +524,7 @@ async fn open<R: tauri::Runtime>(
     rid: &str,
     run: &str,
     event: Value,
-) -> Result<Value, &'static str> {
+) -> Result<Value, String> {
     let state = app.state::<Mutex<Hub>>();
     let (done, opened) = tokio::sync::oneshot::channel();
     {
@@ -535,7 +535,7 @@ async fn open<R: tauri::Runtime>(
             .get(key)
             .is_some_and(|s| s.running.get(rid).map(String::as_str) == Some(run))
         {
-            return Err("Cancelled");
+            return Err("Cancelled".into());
         }
         hub.opening.insert(run.into(), done);
     }
@@ -547,8 +547,8 @@ async fn open<R: tauri::Runtime>(
     state.lock().unwrap().opening.remove(run);
     match opened {
         Ok(Ok(true)) => Ok(json!({"opened":true})),
-        Ok(_) => Err("Brrr could not open it. Check the workspace in Brrr."),
-        Err(_) => Err("Brrr did not confirm in time. Check the workspace in Brrr."),
+        Ok(_) => Err("Brrr could not open it. Check the workspace in Brrr.".into()),
+        Err(_) => Err("Brrr did not confirm in time. Check the workspace in Brrr.".into()),
     }
 }
 async fn invoke<R: tauri::Runtime>(
@@ -557,7 +557,7 @@ async fn invoke<R: tauri::Runtime>(
     name: &str,
     a: &Value,
     run: &str,
-) -> Result<Value, &'static str> {
+) -> Result<Value, String> {
     let workspace = matches!(
         name,
         "open_query" | "open_diagram" | "open_table" | "show_results"
@@ -574,7 +574,7 @@ async fn invoke<R: tauri::Runtime>(
                     | "get_table_stats"
             )
     {
-        return Err("Permission denied");
+        return Err("Permission denied".into());
     }
     if name != "list_databases" && !a["database"].is_string()
         || matches!(
@@ -591,12 +591,12 @@ async fn invoke<R: tauri::Runtime>(
         ) && !a["table"].is_string()
         || a.get("schema").is_some_and(|v| !v.is_string())
     {
-        return Err("Invalid tool arguments");
+        return Err("Invalid tool arguments".into());
     }
     if (name == "open_query" || name == "open_table" || name == "open_diagram")
         && a.get("table").is_some_and(|x| !x.is_string())
     {
-        return Err("Invalid table");
+        return Err("Invalid table".into());
     }
     if g.driver == "mongo"
         && matches!(
@@ -604,7 +604,7 @@ async fn invoke<R: tauri::Runtime>(
             "describe_table" | "get_relationships" | "open_query" | "open_diagram"
         )
     {
-        return Err("Unsupported on MongoDB");
+        return Err("Unsupported on MongoDB".into());
     }
     let text = |k: &str| a[k].as_str().unwrap_or("").to_owned();
     let mut req = Request {
@@ -616,7 +616,7 @@ async fn invoke<R: tauri::Runtime>(
         ..Default::default()
     };
     if name != "list_databases" && req.database.is_empty() {
-        return Err("Choose a database");
+        return Err("Choose a database".into());
     }
     if req.schema.is_empty() {
         req.schema = match g.driver.as_str() {
@@ -630,9 +630,12 @@ async fn invoke<R: tauri::Runtime>(
     let read = |r| async {
         state.server.restricted(r, g.data).await.map_err(|err| {
             if g.driver != "mongo" && err.starts_with("Query stopped.") {
-                "Query stopped"
+                "Query stopped".into()
+            } else if err.starts_with(QUERY_ERROR) {
+                err.chars().take(1000).collect()
             } else {
-                "Read failed or unsupported. Check connection and permissions in Brrr."
+                // The original can name the host, user or file.
+                "Read failed or unsupported. Check connection and permissions in Brrr.".to_string()
             }
         })
     };
@@ -647,13 +650,13 @@ async fn invoke<R: tauri::Runtime>(
                 || a.get("offset")
                     .is_some_and(|x| !matches!(x.as_i64(), Some(0..)))
             {
-                return Err("Invalid page");
+                return Err("Invalid page".into());
             }
             req.limit = a["limit"].as_u64().unwrap_or(50) as usize;
             req.offset = a["offset"].as_i64().unwrap_or(0);
             if let Some(c) = a.get("conditions") {
                 if g.driver == "mongo" {
-                    return Err("MongoDB filters unavailable");
+                    return Err("MongoDB filters unavailable".into());
                 }
                 req.conditions = serde_json::from_value(c.clone()).map_err(|_| "Invalid filters")?
             }
@@ -671,7 +674,7 @@ async fn invoke<R: tauri::Runtime>(
                 .as_array()
                 .is_some_and(|list| list.contains(&a["database"]))
             {
-                return Err("Unavailable database");
+                return Err("Unavailable database".into());
             }
             return Ok(Value::Null);
         }
@@ -690,7 +693,7 @@ async fn invoke<R: tauri::Runtime>(
             );
             "query"
         }
-        _ => return Err("Unsupported tool"),
+        _ => return Err("Unsupported tool".into()),
     }
     .into();
     let value = read(req.clone()).await?;
@@ -845,6 +848,29 @@ mod tests {
                 assert!(answer.to_string().contains("42"))
             }
         }
+        for (sql, reason) in [
+            ("SELECT nope FROM notes", "no such column: nope"),
+            ("SELECT * FROM gone", "no such table: gone"),
+            ("SELECT replace('a','b','c')", "not authorized"),
+            ("DELETE FROM notes", "not authorized"),
+        ] {
+            let args = json!({"name":"execute_query","arguments":{"database":"main","connection":token,"query":sql}});
+            let answer = rpc!("tools/call", args);
+            let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(
+                text.starts_with(QUERY_ERROR) && text.contains(reason),
+                "{answer}"
+            );
+        }
+        // Anything else could name the file, so it stays general.
+        std::fs::rename(&path, dir.path().join("moved")).unwrap();
+        let args = json!({"name":"execute_query","arguments":{"database":"main","connection":token,"query":"SELECT 1"}});
+        let answer = rpc!("tools/call", args);
+        assert_eq!(
+            answer["result"]["content"][0]["text"],
+            "Read failed or unsupported. Check connection and permissions in Brrr."
+        );
+        std::fs::rename(dir.path().join("moved"), &path).unwrap();
         for grant in app
             .state::<Mutex<Hub>>()
             .lock()
