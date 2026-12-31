@@ -48,7 +48,7 @@ export function Agents(){
  <label className="toggle"><input type="checkbox" checked={!!state?.enabled} disabled={!state||!!state.error} onChange={e=>void call(e.target.checked?'enable':'disable')}/>Enable local agents until quit</label>
  {state?.enabled&&<><p>Connect a profile first. Configure the agent, match the code and approve within two minutes.</p>
  <button className="button" onClick={()=>void navigator.clipboard.writeText(config).then(()=>app.toast('Configuration copied'))}>Copy MCP configuration</button>
- {Object.entries(state.sessions).map(([id,s])=><section key={id}><div className="bar"><strong>Session {s.code}</strong><button className="button" onClick={()=>void call('revoke',id)}>Revoke</button></div>
+ {Object.entries(state.sessions).map(([id,s])=><section key={id}><div className="bar"><strong>{s.client&&<><bdi>{s.client}</bdi> / </>}Session {s.code}</strong><button className="button" onClick={()=>void call('revoke',id)}>Revoke</button></div>
  {Object.keys(s.grants).length?Object.values(s.grants).map(g=><p key={g.profile}>{g.alias} · {g.data?'Read only':'Schema only'}{g.workspace?' · Workspace':''}</p>):<Pair approve={grants=>void call('approve',id,grants)}/>}</section>)}
  <button className="button" onClick={()=>void call('stop')}>Stop all agent queries</button></>}
  <h3>Activity</h3>{!state?.activity.length&&<small>No agent activity this session.</small>}

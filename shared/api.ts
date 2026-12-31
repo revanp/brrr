@@ -100,7 +100,7 @@ export interface Safety {environment:string;readOnly:boolean}
 export interface Grant {profile:string;alias:string;data:boolean;workspace:boolean}
 export interface AgentState {
  enabled:boolean;error?:string;command:string
- sessions:Record<string,{code:string;grants:Record<string,Grant>;running:Record<string,string>}>
+ sessions:Record<string,{client:string|null;code:string;grants:Record<string,Grant>;running:Record<string,string>}>
  activity:{run:string;time:number;session:string;alias:string;tool:string;status:string;duration?:number}[]
 }
 export interface AgentEvent {run:string;profile:string;alias:string;tool:string;table?:string;schema?:string;database:string;query?:string;result?:Result}
