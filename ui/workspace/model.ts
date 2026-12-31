@@ -371,7 +371,7 @@ class Workspace{
  this.profiles.set(p.id,p)
  }this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
- toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
+ toast(text:string,time=4300){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',time)}
  close(){this.modal=null}
  alias(p:Connection,db:string,value?:string){
  const key=JSON.stringify(['databaseLabel',p.id,db])

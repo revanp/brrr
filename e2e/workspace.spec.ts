@@ -516,3 +516,43 @@ test('removing a connection also forgets its tabs from the last session',async({
  await app.evaluate(()=>(window as unknown as {listeners:Record<string,(e:unknown)=>void>}).listeners['tauri://close-requested']({payload:null}))
  await expect.poll(()=>app.evaluate(()=>localStorage.getItem('session'))).toBe('[]')
 })
+
+test('a pairing code stays until it is approved and old MCP errors go away',async({app})=>{
+ await connect(app)
+ await expect(app.locator('.objects-row').first()).toBeVisible()
+ await app.clock.install()
+ await app.evaluate(()=>{
+ const state={enabled:true,activity:[],command:'brrr',sessions:{one:{code:'abcd1234',grants:{} as Record<string,unknown>,running:{}}}}
+ const mock=window as unknown as {agents:(action:string)=>unknown;broken:boolean;listeners:Record<string,(e:unknown)=>void>}
+ mock.agents=action=>{
+ if(mock.broken&&action==='status')throw Error('MCP is not answering')
+ if(action==='stop')throw Error('Could not stop')
+ if(action==='approve')state.sessions.one.grants={g:{profile:'p',alias:'Demo',data:false,workspace:false}}
+ return structuredClone(state)
+ }
+ mock.listeners['agent-pair']({payload:'abcd1234'})
+ })
+ const toast=app.locator('#toast')
+ await app.clock.runFor(60_000)
+ await expect(toast).toContainText('abcd1234')
+ await app.locator('#appearance').click()
+ await app.getByRole('button',{name:/MCP/}).click()
+ const panel=app.locator('.agents')
+ await panel.getByRole('button',{name:'Stop all agent queries'}).click()
+ await expect(panel.locator('.danger')).toHaveText('Could not stop')
+ // Polling must not wipe an error the user has yet to read.
+ await app.clock.runFor(3000)
+ await expect(panel.locator('.danger')).toHaveText('Could not stop')
+ await panel.getByLabel(/^Access to/).selectOption('schema')
+ await panel.getByPlaceholder('Public alias').fill('Demo')
+ await panel.getByRole('button',{name:'Approve session'}).click()
+ await expect(panel).toContainText('Schema only')
+ await expect(panel.locator('.danger')).toHaveCount(0)
+ await expect(toast).toBeHidden()
+ await app.evaluate(()=>{(window as unknown as {broken:boolean}).broken=true})
+ await app.clock.runFor(1500)
+ await expect(panel.locator('.danger')).toHaveText('MCP is not answering')
+ await app.evaluate(()=>{(window as unknown as {broken:boolean}).broken=false})
+ await app.clock.runFor(1500)
+ await expect(panel.locator('.danger')).toHaveCount(0)
+})
