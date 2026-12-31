@@ -126,7 +126,7 @@ const Review=observer(function Review({w}:{w:Wizard}){
  }
  return <div className="transfer-review"><p>From <strong>{w.from.p!.title} / {w.from.schema&&w.from.p!.driver==='postgres'?w.from.database+' / '+w.from.schema:w.from.database}</strong> to <strong>{w.file?'a '+engines[w.format].name+' file':w.to.p!.title+' / '+(w.to.p!.driver==='postgres'?w.to.database+' / '+w.to.schema:w.to.database)}</strong>.</p>
  {general.map(n=><small key={n.text}>{n.text}</small>)}
- <div className="transfer-table">{input.loaded.map(({item})=><div key={item.name}><strong>{item.name}{item.target.trim()!==item.name&&<> → {item.target}</>}</strong><span>{what(item.name)}</span>
+ <div className="transfer-table">{input.loaded.map(({item})=><div key={item.name}><strong>{item.name}{item.target.trim()!==item.name&&<> as {item.target}</>}</strong><span>{what(item.name)}</span>
  {plan.notes.filter(n=>n.object===item.name).map(n=><small key={n.text}>{n.text}</small>)}</div>)}</div>
  <div className="more"><Fold title={w.mongo?'Command preview':'SQL preview'} note={count(plan.steps.length,'step')}><div><pre className="code-view">{plan.steps.map(s=>s.sql).join('\n\n')}</pre></div></Fold></div>
  {!!w.dropped.length&&<><small className="danger">This permanently deletes {w.dropped.length===1?w.dropped[0]:count(w.dropped.length,'object')} on {w.to.p!.title}, with everything in {w.dropped.length===1?'it':'them'}, before copying. If the transfer fails after that, what was there is gone.</small><Confirm name={w.place} noun="drop what is there" value={w.typed} onChange={v=>w.typed=v}/></>}

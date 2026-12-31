@@ -74,7 +74,7 @@ async function openFor(e:AgentEvent){
  return true
 }
 export function agentEvents(){
- void api?.onPair?.(code=>app.toast('MCP pairing '+code+' · Preferences → MCP Server'))
+ void api?.onPair?.(code=>app.toast('MCP pairing '+code+' · See MCP Server in Preferences'))
  void api?.onWorkspace?.(async e=>{
  const ok=await openFor(e).catch(error=>{app.toast(message(error));return false})
  await api?.agentOpened?.(e.run,ok)

@@ -61,15 +61,15 @@ Queries return up to 500 rows, pages up to 1,000. Request a smaller page if a re
 ### Everyday workspace
 
 - **Preferences → Connection safety** sets an environment label and optional read-only access. A Production label adds editor prompts. The label alone does not block writes. Read-only mode blocks writes and transfers into the profile. Query support follows the table above.
-- Use **Ctrl/Cmd + Shift + Enter** inside a SQL statement, **Ctrl/Cmd + Shift + T** to reopen a closed tab, and the diamond beside a tab to pin it.
+- Use **Ctrl/Cmd + Shift + Enter** inside a SQL statement, **Ctrl/Cmd + Shift + T** to reopen a closed tab, and the pin icon beside a tab to pin it.
 - Shift-click or use Shift with arrow keys to select a range. Click row numbers to select rows. Paste spreadsheet data into cells on the visible page. Right-click a cell for copy formats, duplicate, JSON editing or selection actions. Right-click a heading to pin, move, hide or fit a column. Undo and redo affect pending edits before review.
-- Follow ↗ or ↙ to preview related records and open a filtered tab. The original tab stays open.
+- Click the arrow next to a linked value to preview related records and open a filtered tab. The original tab stays open.
 - Enable **Restore tables and saved queries** in Preferences. Brrr remembers tab references on normal exit and restores them when you reconnect. It keeps drafts, history, results and filter values out of the saved session.
 - Open **What’s New** in Preferences → Updates or the command palette to revisit the offline release notes.
 
 ## Workspace
 
-- Open **Brrr** in the title bar to choose a connection. Press **⌘ K** or **Ctrl K** to search tabs, database objects and actions.
+- Open **Brrr** in the title bar to choose a connection. Press **Cmd K** or **Ctrl K** to search tabs, database objects and actions.
 - Use **Preferences** to choose Light, Dark or System, adjust the editor and change grid density. Drag the divider above Results to resize the editor.
 - **Run** executes the selection or the whole editor. A run with several statements shows each result in its own tab, and single queries show column types under the names. Each result holds up to 500 rows. **Stop** (**⌘ .** or **Ctrl .**) ends a running query on the server, and closing its tab does too. PostgreSQL undoes everything in that run unless it committed in between; on MySQL and SQLite, statements that already finished keep their changes. A MongoDB command can't be stopped, so Brrr only stops waiting for it.
 - A table opens with 50 rows; choose 5 to 1,000 per page below the grid. Click a column header to sort the whole table ascending, then descending, then back to primary key order. **Filter** adds conditions that the server applies to the whole table when you press Enter or **Apply**.
@@ -123,7 +123,7 @@ Open the table menu or search the command palette. These actions target PostgreS
 - **Empty table** deletes every row with `TRUNCATE` after you type the exact name. PostgreSQL can also start automatic numbering over; MySQL always does.
 - **Drop table** requires the exact name before execution. No automatic cascade is requested, so the server refuses while other objects depend on the table.
 - **Import CSV** appends UTF-8 comma-separated data with a header. Map or skip columns, choose how to treat empty fields and preview up to ten records. Each file is limited to 5 MiB, 5,000 rows and 256 columns, subject to the request size limit. Inserts run in a single transaction. MySQL requires InnoDB.
-- **Query history** (⌘ / Ctrl + Shift + H) keeps up to 100 manual runs in memory, including any sensitive values in the text. Search, copy, reopen in a new tab or clear the session. Reopening does not execute the statement.
+- **Query history** (Cmd / Ctrl + Shift + H) keeps up to 100 manual runs in memory, including any sensitive values in the text. Search, copy, reopen in a new tab or clear the session. Reopening does not execute the statement.
 
 ## Connect a database
 

@@ -108,7 +108,7 @@ import type {Driver} from '../../shared/api'
 import {app,type Tab} from '../workspace/model'
 import {Icon,Tool} from '../Icon'
 import {isLocal} from '../engines'
-import {ask,get,mac,message} from '../api'
+import {ask,get,message,mod} from '../api'
 import {schemasIn,sqlSupport,type Known} from './complete'
 import {indent} from './json'
 import {run} from './run'
@@ -147,7 +147,7 @@ export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.toSorted((a,b)=>Number(b.pinned)-Number(a.pinned)).map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
- <button title={t.pinned?'Unpin tab':'Pin tab'} onClick={()=>t.pinned=!t.pinned}>{t.pinned?'◆':'◇'}</button>
+ <Tool name={t.pinned?'pinned':'pin'} title={t.pinned?'Unpin tab':'Pin tab'} onClick={()=>t.pinned=!t.pinned}/>
  <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><small className={t.profile.safety.environment}>{t.profile.safety.environment}{t.profile.safety.readOnly?' · RO':''}</small><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
@@ -194,13 +194,13 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  return <div className="editor-panel"><Tabs/><div className="editor-toolbar">
  <div className="crumbs"><Icon name="database"/><strong id="database-name">{app.alias(t.profile,t.database)||'Select a database'}</strong><Icon name="chevron"/><span id="schema">{[t.object?.schema,t.browser&&t.object?.name].filter(Boolean).join(' / ')}</span></div>
  <div className="toolbar-actions">
- {t.mongo&&<>{t.object&&<button id="newDocument" onClick={()=>addDocument(t)}>＋ Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
+ {t.mongo&&<>{t.object&&<button className="labelled" id="newDocument" onClick={()=>addDocument(t)}><Icon name="plus"/>Add document</button>}<select id="mongo-mode" value={t.operation} onChange={e=>t.operation=e.target.value==='command'?'command':'query'}><option value="query">Find filter</option><option value="command">Database command</option></select></>}
  <input ref={file} hidden type="file" accept=".sql,.json,.txt" onChange={async e=>{const f=e.target.files?.[0];if(f)app.add(t.profile,t.database,t.object,await f.text(),f.name)}}/>
  <Tool id="open-file" title="Open query file" name="folder" onClick={()=>file.current?.click()}/>
-{(!t.browser||t.mongo)&&<Tool id="keep-query" title={'Save query ('+(mac?'⌘':'Ctrl')+' + S)'} name="save" onClick={()=>void saveQuery(t)}/>}
+{(!t.browser||t.mongo)&&<Tool id="keep-query" title={'Save query ('+mod+' + S)'} name="save" onClick={()=>void saveQuery(t)}/>}
  <Tool id="save-file" title="Export as a file" name="download" onClick={()=>download(text(),t.label.replace(/\.(sql|json|txt)$/i,'')+(t.mongo?'.json':'.sql'))}/>
- <button id="format" onClick={reformat}>☰　Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
- {t.running?<button className="button" id="stop" title={'Stop ('+(mac?'⌘':'Ctrl')+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mac?'⌘':'Ctrl'} ↵</span></button>}
+ <button className="labelled" id="format" onClick={reformat}><Icon name="format"/>Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
+ {t.running?<button className="button" id="stop" title={'Stop ('+mod+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mod} Enter</span></button>}
  </div></div><div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
  if(!e.currentTarget.hasPointerCapture(e.pointerId))return

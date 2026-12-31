@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type FormEvent} from 'react'
 import {observer} from 'mobx-react-lite'
 import {Dialog} from '../Dialog'
-import {ask,get,mac,message} from '../api'
+import {ask,get,message,mod} from '../api'
 import {Code,useEditor} from '../editor/Editor'
 import {Icon,Tool} from '../Icon'
 import {Grid} from '../results/Grid'
@@ -91,7 +91,7 @@ const Designer=observer(function Designer({t,v}:{t:Tab;v:View}){
  <input ref={name} name="name" aria-label="View name" placeholder={v.materialized?'Materialized view name':'View name'} autoComplete="off" spellCheck={false} disabled={edit||t.loading} value={v.name} onChange={e=>{v.name=e.target.value;t.label=e.target.value.trim()||'New view'}}/>
  {edit&&<Tool name="refresh" id="reload-view" title="Reload from the server" disabled={t.loading||!p.connected} onClick={()=>void reload(t)}/>}
  <span className="design-actions">{t.running?<button className="button" id="stop" disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>
- :<button className="button" id="preview-view" title={'Preview ('+(mac?'⌘':'Ctrl')+' + ↵ in the editor)'} disabled={t.loading||!p.connected} onClick={()=>{t.section='definition';void preview(t)}}><Icon name="play"/>Preview</button>}
+ :<button className="button" id="preview-view" title={'Preview ('+mod+' + Enter in the editor)'} disabled={t.loading||!p.connected} onClick={()=>{t.section='definition';void preview(t)}}><Icon name="play"/>Preview</button>}
  <button className="button primary" id="save-view" disabled={t.loading||!p.connected||edit&&!t.unsaved} onClick={()=>void save(t)}>{t.loading?'Working…':edit?'Save changes':'Create view'}</button></span></div>
  <div className="design-sections" role="tablist">{sections.map(([key,label])=><button key={key} role="tab" data-section={key} aria-selected={t.section===key} onClick={()=>{t.section=key}}>{label}</button>)}</div>
  {t.error&&<div id="design-error" role="alert"><strong>That didn’t work.</strong><span>{t.error}</span></div>}
