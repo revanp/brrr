@@ -104,7 +104,7 @@ pub fn handle(
         "foreignKeys" => list(
             &conn,
             "SELECT 'foreign key ' || (id + 1) AS constraint_name,
-                group_concat(\"from\" || ' → ' || \"table\" || coalesce('.' || \"to\", ''), ', ' ORDER BY seq) AS definition, 'foreign key' AS kind
+                group_concat(\"from\" || ' REFERENCES ' || \"table\" || coalesce('.' || \"to\", ''), ', ' ORDER BY seq) AS definition, 'foreign key' AS kind
             FROM pragma_foreign_key_list(?1) GROUP BY id ORDER BY id",
             &req.object,
             control,
@@ -432,7 +432,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(keys["rows"][0][1], "user_id → users.id");
+        assert_eq!(keys["rows"][0][1], "user_id REFERENCES users.id");
         let indexes = send(&server, json!({"action": "indexes", "object": "Users"}))
             .await
             .unwrap();
