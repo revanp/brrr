@@ -120,7 +120,7 @@ export const UpdateDialog=observer(function UpdateDialog(){
  const stage=updates.progress?.stage
  return <Dialog id="update-dialog" title={info?`Update available: v${info.version}`:'Updates'} busy={updates.installing}><div className="dialog-form">
   <div className="form-body">
-   {info?<p className="update-versions">Current version <strong>v{info.currentVersion}</strong> → New version <strong>v{info.version}</strong></p>:<p>No pending update found.</p>}
+   {info?<p className="update-versions">Current version <strong>v{info.currentVersion}</strong> · New version <strong>v{info.version}</strong></p>:<p>No pending update found.</p>}
    {info?.body&&<pre className="update-notes">{info.body}</pre>}
    {updates.installing&&<div className="update-progress">
     <div className="update-progress-label">

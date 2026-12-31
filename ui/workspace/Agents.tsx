@@ -32,19 +32,23 @@ const Pair=observer(function Pair({approve}:{approve:(grants:Grant[])=>void}){
  })}
  <button className="button primary" disabled={!Object.keys(selected).length||Object.values(selected).some(g=>!g.alias.trim())} onClick={()=>approve(Object.values(selected))}>Approve session</button></>
 })
+const pairing='MCP pairing '
 export function Agents(){
- const [state,set]=useState<AgentState>(),[error,fail]=useState('')
+ const [state,set]=useState<AgentState>(),[error,fail]=useState(''),[lost,lose]=useState('')
  async function call(action='status',session?:string,grants?:Grant[]){
- try{set(await api?.mcp?.(action,session,grants))}catch(e){fail(message(e))}
+ try{
+ set(await api?.mcp?.(action,session,grants));fail('')
+ if(app.notice.startsWith(pairing))app.notice=''
+ }catch(e){fail(message(e))}
  }
- useEffect(()=>{const refresh=()=>void api?.mcp?.('status').then(set).catch(e=>fail(message(e)));refresh();const timer=setInterval(refresh,1000);return()=>clearInterval(timer)},[])
+ useEffect(()=>{const refresh=()=>void api?.mcp?.('status').then(s=>{set(s);lose('')}).catch(e=>lose(message(e)));refresh();const timer=setInterval(refresh,1000);return()=>clearInterval(timer)},[])
  const config=JSON.stringify({mcpServers:{brrr:{command:state?.command,args:['mcp']}}},null,2)
  return <div className="settings agents"><h3>MCP Server</h3>
- {(error||state?.error)&&<small className="danger">{error||state?.error}</small>}
+ {(error||lost||state?.error)&&<small className="danger">{error||lost||state?.error}</small>}
  <label className="toggle"><input type="checkbox" checked={!!state?.enabled} disabled={!state||!!state.error} onChange={e=>void call(e.target.checked?'enable':'disable')}/>Enable local agents until quit</label>
  {state?.enabled&&<><p>Connect a profile first. Configure the agent, match the code and approve within two minutes.</p>
  <button className="button" onClick={()=>void navigator.clipboard.writeText(config).then(()=>app.toast('Configuration copied'))}>Copy MCP configuration</button>
- {Object.entries(state.sessions).map(([id,s])=><section key={id}><div className="bar"><strong>Session {s.code}</strong><button className="button" onClick={()=>void call('revoke',id)}>Revoke</button></div>
+ {Object.entries(state.sessions).map(([id,s])=><section key={id}><div className="bar"><strong>{s.client&&<><bdi>{s.client}</bdi> / </>}Session {s.code}</strong><button className="button" onClick={()=>void call('revoke',id)}>Revoke</button></div>
  {Object.keys(s.grants).length?Object.values(s.grants).map(g=><p key={g.profile}>{g.alias} · {g.data?'Read only':'Schema only'}{g.workspace?' · Workspace':''}</p>):<Pair approve={grants=>void call('approve',id,grants)}/>}</section>)}
  <button className="button" onClick={()=>void call('stop')}>Stop all agent queries</button></>}
  <h3>Activity</h3>{!state?.activity.length&&<small>No agent activity this session.</small>}
@@ -74,7 +78,8 @@ async function openFor(e:AgentEvent){
  return true
 }
 export function agentEvents(){
- void api?.onPair?.(code=>app.toast('MCP pairing '+code+' · Preferences → MCP Server'))
+ // The code is needed for as long as the request can be approved.
+ void api?.onPair?.(code=>app.toast(pairing+code+' · See MCP Server in Preferences',120_000))
  void api?.onWorkspace?.(async e=>{
  const ok=await openFor(e).catch(error=>{app.toast(message(error));return false})
  await api?.agentOpened?.(e.run,ok)

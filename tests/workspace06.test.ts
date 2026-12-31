@@ -115,3 +115,10 @@ test('binary data is never copied as the text that stands for it',()=>{
  expect(binary('mysql','varchar','\uFFFD')).toBe(false)
  expect(binary('postgres','bytea',"X'AA'")).toBe(false)
 })
+
+test('an explicit selection takes priority over statement boundaries',()=>{
+ const sql='SELECT 1; SELECT 2; SELECT 3'
+ expect(statementAt('sqlite',sql,0,19)).toBe('SELECT 1; SELECT 2;')
+ expect(statementAt('sqlite',sql,0,0)).toBe('SELECT 1;')
+ expect(statementAt('sqlite','  ',1,1)).toBeUndefined()
+})

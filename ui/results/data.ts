@@ -1,7 +1,28 @@
 import type {Condition,Edit,Operator,Result} from '../../shared/api'
 
 export const display=(value:unknown)=>value==null?'NULL':typeof value==='object'?JSON.stringify(value):String(value)
-export function record(columns:string[],row:unknown[]){return Object.fromEntries(columns.map((c,j)=>[c,row[j]]))}
+export const plural=(n:number,one:string)=>n+' '+one+(n===1?'':'s')
+/** A JOIN can return the same name twice, so later ones get a number: id, id (2). */
+export function names(columns:string[]){
+ const taken=new Set<string>()
+ return columns.map(c=>{
+ let name=c
+ for(let n=2;taken.has(name);n++)name=c+' ('+n+')'
+ taken.add(name)
+ return name
+ })
+}
+export function record(columns:string[],row:unknown[]){return Object.fromEntries(names(columns).map((c,j)=>[c,row[j]]))}
+/** Positions of the rows on screen. The filter above a query result only hides them. */
+export function shown(data:Result,filter:string){
+ const needle=filter.toLowerCase()
+ return data.rows.flatMap((row,i)=>!needle||row.some(v=>display(v).toLowerCase().includes(needle))?[i]:[])
+}
+/** The part of a list from `a` to `b`, in either direction. */
+export function between(list:number[],a:number,b:number){
+ const x=list.indexOf(a),y=list.indexOf(b)
+ return x<0?[]:y<0?[a]:list.slice(Math.min(x,y),Math.max(x,y)+1)
+}
 type Kind='text'|'number'|'time'|'boolean'|'other'
 export function kindOf(declared:string):Kind{
  // SQLite reports types the way they were written, such as decimal(9,2).
@@ -47,7 +68,7 @@ export function compare(a:Result,b:Result,key:string){
  const byKey=(r:Result)=>new Map(r.rows.map(row=>[JSON.stringify(row[r.columns.indexOf(key)]),record(r.columns,row)]))
  const old=byKey(a),latest=byKey(b)
  if(!key||old.size!==a.rows.length||latest.size!==b.rows.length)return
- const fields=new Set([...a.columns,...b.columns]),rows:unknown[][]=[]
+ const fields=new Set([...names(a.columns),...names(b.columns)]),rows:unknown[][]=[]
  for(const id of new Set([...old.keys(),...latest.keys()])){
  const from=old.get(id),to=latest.get(id)
  if(!from||!to)rows.push([from?'Removed':'Added',JSON.parse(id),'—',from,to])

@@ -4,7 +4,7 @@ import {observable,autorun} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import {Dialog} from '../Dialog'
 import {app} from './model'
-import {mac} from '../api'
+import {mod} from '../api'
 import {Agents,Protection} from './Agents'
 import {UpdatesSettings} from './Updates'
 const defaults={theme:'System',size:15,density:'Compact',font:'Geist Variable',mono:'Geist Mono Variable',lines:true,highlight:true,motion:false}
@@ -20,7 +20,7 @@ function apply(){
 systemDark.addEventListener('change',apply)
 autorun(apply)
 export function Shortcuts(){
- return <Dialog id="shortcuts-dialog" title="Keyboard shortcuts"><div className="form-body help"><dl>{Object.entries({'Reopen closed tab':'Shift + T','Run current statement':'Shift + Enter','Query history':'Shift + H','Command palette':'K','Run query or selection':'Enter','Save query':'S','Stop query':'.','Preferences':',','Freeze results':'Shift + F','Compare results':'Shift + D','Focus object filter':'/','Close dialog':'Esc'}).map(([label,key])=><div key={label}><dt>{label}</dt><dd>{['/','Esc'].includes(key)?'':mac?'⌘ + ':'Ctrl + '}{key}</dd></div>)}</dl></div></Dialog>
+ return <Dialog id="shortcuts-dialog" title="Keyboard shortcuts"><div className="form-body help"><dl>{Object.entries({'Reopen closed tab':'Shift + T','Run current statement':'Shift + Enter','Query history':'Shift + H','Command palette':'K','Run query or selection':'Enter','Save query':'S','Stop query':'.','Preferences':',','Freeze results':'Shift + F','Compare results':'Shift + D','Focus object filter':'/','Close dialog':'Esc'}).map(([label,key])=><div key={label}><dt>{label}</dt><dd>{['/','Esc'].includes(key)?'':mod+' + '}{key}</dd></div>)}</dl></div></Dialog>
 }
 export const Preferences=observer(function Preferences({initial='appearance'}:{initial?:'appearance'|'agents'|'safety'|'updates'}){
  const [section,setSection]=useState(initial)

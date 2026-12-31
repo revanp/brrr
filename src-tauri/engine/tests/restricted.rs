@@ -112,6 +112,11 @@ async fn read_only_sqlite_answers_catalog_queries_and_explains() {
     send("run", "EXPLAIN QUERY PLAN SELECT id FROM notes")
         .await
         .unwrap();
+    // The prefix is for agents, not for the editor.
+    assert_eq!(
+        send("run", "SELECT nope FROM notes").await.unwrap_err(),
+        "no such column: nope"
+    );
     for query in ["DELETE FROM notes", "SELECT 1; DELETE FROM notes"] {
         assert!(send("query", query).await.is_err(), "{query}");
     }

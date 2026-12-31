@@ -5,6 +5,7 @@ import {message} from '../api'
 import {csvEdits} from '../import'
 import {charsets} from '../schema'
 import {Grid} from '../results/Grid'
+import {plural} from '../results/data'
 import {ActionForm,Confirm} from './ActionForm'
 import {CSV,type Parsed} from './CSV'
 import {Options,databaseSetting,useLoad} from './Fields'
@@ -95,10 +96,10 @@ function Import({target}:{target:Target}){
  const problem=error||loadError
  return <Dialog id="action-dialog" title={titles.import} busy={busy}><form className="dialog-form" id="action-form" onSubmit={submit}>
  <div className="form-body" hidden={!!review}><p>Add rows from a file to <strong>{item!.name}</strong> in {where(target)}. Existing rows stay as they are.</p>{names&&<CSV names={names} onData={setData}/>}</div>
- {review&&<div className="form-body"><p><strong>{edits.length} rows</strong> will be added. Here are the first {Math.min(10,edits.length)}. Fields you skipped get their default.</p><div className="grid-box"><Grid data={{columns,rows:edits.slice(0,10).map(r=>columns.map(k=>r.values[k]))}}/></div></div>}
+ {review&&<div className="form-body"><p><strong>{plural(edits.length,'row')}</strong> will be added.{edits.length>10&&' Here are the first 10.'} Fields you skipped get their default.</p><div className="grid-box"><Grid data={{columns,rows:edits.slice(0,10).map(r=>columns.map(k=>r.values[k]))}}/></div></div>}
  <div id="form-feedback" data-tone="err" role="status">{problem&&<><strong>We couldn’t import this file.</strong><code>{problem}</code></>}</div>
  <div className="dialog-actions"><button type="button" className="button aside" id="cancel" disabled={busy} onClick={()=>{if(!review)app.close();else{fail('');show(undefined)}}}>{review?'Back':'Cancel'}</button>
- <button className="button primary" id="apply" disabled={busy||!parsed}>{busy?'Importing…':review?'Import '+edits.length+' rows':'Continue'}</button></div></form></Dialog>
+ <button className="button primary" id="apply" disabled={busy||!parsed}>{busy?'Importing…':review?'Import '+plural(edits.length,'row'):'Continue'}</button></div></form></Dialog>
 }
 export function TableDialog({target,task}:{target:Target;task:Task}){
  switch(task){

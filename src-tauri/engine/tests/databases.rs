@@ -1107,6 +1107,50 @@ async fn read_only_postgres_takes_formatted_and_explained_reads() {
 
 #[tokio::test]
 #[ignore = "needs servers"]
+async fn agents_hear_what_is_wrong_with_postgres_sql() {
+    let db = Db::open("postgres").await;
+    let ask = |database: &str, query: &str| {
+        let mut req = db.request(json!({"action": "query", "query": query}));
+        req.database = database.into();
+        let server = db.server.clone();
+        async move { server.restricted(req, true).await.unwrap_err() }
+    };
+    for (query, reason) in [
+        (
+            "SELECT nope FROM pg_class",
+            "column \"nope\" does not exist",
+        ),
+        ("SELECT 1/0", "division by zero"),
+        ("SELECT now()", "without functions"),
+    ] {
+        let error = ask(db.database, query).await;
+        assert!(
+            error.starts_with(brrr_engine::QUERY_ERROR) && error.contains(reason),
+            "{error}"
+        );
+    }
+    let error = ask("missing_database", "SELECT 1").await;
+    assert!(!error.starts_with(brrr_engine::QUERY_ERROR), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
+async fn mysql_foreign_keys_name_their_target() {
+    let db = Db::open("mysql").await;
+    db.run("DROP TABLE IF EXISTS fk_child, fk_parent; CREATE TABLE fk_parent(id int PRIMARY KEY); CREATE TABLE fk_child(parent int, CONSTRAINT fk_named FOREIGN KEY(parent) REFERENCES fk_parent(id))").await.unwrap();
+    let keys = db
+        .send(json!({"action":"foreignKeys","object":"fk_child"}))
+        .await
+        .unwrap();
+    let definition = keys["rows"][0][1].as_str().unwrap();
+    assert!(
+        definition.starts_with("parent REFERENCES ") && definition.ends_with(".fk_parent.id"),
+        "{definition}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs servers"]
 async fn a_failed_page_says_what_is_wrong() {
     let db = Db::open("postgres").await;
     db.run("DROP TABLE IF EXISTS unsortable; CREATE TABLE unsortable(data json)")

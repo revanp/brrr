@@ -19,7 +19,7 @@ import {Explorer} from './connections/Explorer'
 import {FirstRun} from './connections/FirstRun'
 import {engines} from './engines'
 import {Icon,Tool} from './Icon'
-import {api,ask,mac} from './api'
+import {api,ask,mac,mod} from './api'
 import {leave,saveQuery} from './workspace/Leave'
 import {openTransfer} from './transfer/Transfer'
 import {current} from './transfer/wizard'
@@ -72,11 +72,11 @@ const App=observer(function App(){
  <div className="bar"><Tool id="prevTab" name="left" title="Previous tab" onClick={()=>step(-1)}/><Tool id="nextTab" name="chevron" title="Next tab" onClick={()=>step(1)}/>
  <button id="newQuery" disabled={!place} title={place?'New query on '+place.profile.title+' / '+app.alias(place.profile,place.database):'Choose a database first'} onClick={()=>app.query()}><Icon name="code"/>New query</button>
  <button id="transfer" title="Transfer data" onClick={()=>openTransfer(place?.profile??app.host,place?.database,place?.schema)}><Icon name="transfer"/><span className="button-label">Transfer data</span></button>
- <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mac?'⌘':'Ctrl'} K</kbd></button>
+ <button id="commands" onClick={palette}><Icon name="search"/>Search or run a command <kbd>{mod} K</kbd></button>
  <button id="history" title="Query history" onClick={()=>app.modal=<History/>}><Icon name="history"/><span className="button-label">History</span></button></div></header>}
  <div className="workspace"><Explorer/>{t?.designer?<main className="main design"><div className="editor-panel"><Tabs/>{t.designer==='users'?<Users key={t.id} t={t}/>:t.designer==='view'?<ViewDesigner key={t.id} t={t}/>:<TableDesigner key={t.id} t={t}/>}</div></main>:t?<main className="main"><Editor t={t}/><Results key={t.id} t={t}/></main>:!app.welcome&&(place||app.tabs.length?<main className="main design"><div className="editor-panel"><Tabs/>{place?<Objects key={[place.profile.id,place.database,place.schema].join('/')} at={place}/>:<NoTabs/>}</div></main>:<NoTabs/>)}</div>
- <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&engines[online.driver].name}　{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':t.stopped?'Stopped':'Query failed':'Ready'}</span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?t.designer==='view'?'View designer':t.designer==='users'?'Users':'Table designer':<>{t.position}　 UTF-8　{t.mongo?'MongoDB':'SQL Editor'}</>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}><Icon name="sun"/>{prefs.theme}<Icon name="down"/></button></span></footer>
- {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}{app.prompt}<div id="toast" className={app.notice?'visible':''}>{app.notice}</div></div>
+ <footer className="statusbar"><span>{online&&<i className="online-dot"/>}<span id="connection-name">{online?.title}</span><span className="connection-badge">{online?'Connected':'No connection'}</span>{online&&<span>{engines[online.driver].name}</span>}<span>{t?.loading?'Working…':t?.error?t.designer?'Needs a fix':t.stopped?'Stopped':'Query failed':'Ready'}</span></span><span>{updates.showBadge&&<button id="update-badge" className="update-badge" onClick={()=>app.modal=<UpdateDialog/>}>Update v{updates.available!.version}</button>}{t&&(t.designer?t.designer==='view'?'View designer':t.designer==='users'?'Users':'Table designer':<><span>{t.position}</span><span>UTF-8</span><span>{t.mongo?'MongoDB':'SQL Editor'}</span></>)}<button id="appearance" onClick={()=>app.modal=<Preferences/>}><Icon name="sun"/>{prefs.theme}<Icon name="down"/></button></span></footer>
+ {app.welcome&&(app.firstRun?<FirstRun/>:<section id="welcome"/>)}{app.modal}{app.prompt}<div id="toast" className={app.notice?'visible':''} title="Click to dismiss" onClick={()=>app.notice=''}>{app.notice}</div></div>
 })
 createRoot(document.getElementById('root')!).render(<App/>)
 const ready=app.init()

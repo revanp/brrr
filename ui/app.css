@@ -151,6 +151,16 @@ svg {
     background 0.16s,
     border-color 0.16s;
 }
+.labelled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.labelled svg,
+.data-grid .related svg {
+  width: 14px;
+  height: 14px;
+}
 .button:hover:not(:disabled) {
   background: var(--hover);
   border-color: var(--hover);
@@ -759,6 +769,7 @@ form input {
   border-radius: 8px;
   box-shadow: 0 8px 20px #0006;
   display: none;
+  cursor: pointer;
 }
 #toast.visible {
   display: block;
@@ -1121,6 +1132,9 @@ pre {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+#pending .online-dot {
+  background: var(--hot);
+}
 #pending {
   padding: 10px 18px;
   border-top: 1px solid var(--line);
@@ -1262,6 +1276,7 @@ dialog .output,
   align-self: start;
 }
 .card button {
+  display: flex;
   background: var(--side);
   font-weight: 600;
   width: 100%;
@@ -1887,6 +1902,10 @@ dialog .dialog-actions .button{height:34px;padding:0 14px;font-size:12.5px;font-
   border-radius: 50%;
   font-size: 11px;
 }
+#guide li > span svg {
+  width: 12px;
+  height: 12px;
+}
 #guide li[aria-current] {
   color: var(--text);
   font-weight: 550;
@@ -2191,8 +2210,12 @@ dialog.transfer{width:min(1040px,calc(100vw - 32px))}
 .settings section {padding:10px 0;border-bottom:1px solid var(--line)}
 .settings section select {margin:6px}
 .settings section input {min-width:0}
+.settings .toggle {flex:none}
+.settings .toggle input {flex:none;min-width:auto}
 .agents p {line-height:1.5;overflow-wrap:anywhere}
-.data-grid .related {margin-left:8px;color:var(--accent);padding:0 4px}
+.data-grid .related {display:inline-block;vertical-align:middle;margin-left:8px;color:var(--accent);padding:0 4px}
+/* Arrow keys must not leave the cell under the header. */
+.data-grid td {scroll-margin-top:48px}
 .data-grid .wide-col {max-width:none}
 .data-grid .fixed-col {position:sticky;left:0;background:var(--panel);z-index:2}
 .data-grid th.fixed-col {z-index:4}

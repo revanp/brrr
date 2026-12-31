@@ -6,9 +6,10 @@ import type {Condition,Diagram,Entity,Order,Profile,Result,SavedQuery,Scope} fro
 import {newDesign,type Design,type Section} from '../tables/design'
 import {newView,type View} from '../views/design'
 import type {Access} from '../users/changes'
-import {api,ask,get,mac,message,request} from '../api'
+import {api,ask,get,message,mod,request} from '../api'
 import {isLocal} from '../engines'
 import {packFind,unpackFind} from '../editor/saved'
+import {related} from '../results/range'
 
 configure({enforceActions:'never'})
 export class Connection {
@@ -138,10 +139,16 @@ export class Tab{
  inspect?:boolean
  index=0
  cell=-1
+ // Where a selection of several cells started, as row and column. It ends at `index` and `cell`.
+ anchor?:[number,number]
+ // Columns and foreign keys of the table, for the grid. `described` is the shape they were read for.
+ info:unknown[][]=[]
+ links:ReturnType<typeof related>=[]
+ described=''
  position='Ln 1, Col 1'
  constructor(public profile:Connection,public database:string,public label:string,public text:string,public object?:Entity,public browser=false){
  this.content=this.clean=text
- makeAutoObservable(this,{state:false,undo:observable.shallow,redo:observable.shallow,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref})
+ makeAutoObservable(this,{state:false,undo:observable.shallow,redo:observable.shallow,result:observable.ref,results:observable.ref,structure:observable.ref,indexes:observable.ref,foreignKeys:observable.ref,draft:observable.ref,checkpoint:observable.ref,object:observable.ref,applied:observable.ref,fields:observable.ref,order:observable.ref,info:observable.ref,links:observable.ref})
  }
  get unsaved(){return !!this.draft||!!this.access?.changed||!!this.design&&JSON.stringify(this.design)!==this.untouched||!!this.view&&(this.content!==this.text||JSON.stringify(this.view)!==this.untouched)}
  // The text that goes to disk.
@@ -193,16 +200,30 @@ export class Tab{
  }
  // Its file is gone or holds another query now, so this tab has the only copy.
  unlink(){this.saved=undefined;this.clean=''}
- show(result:Result){this.result=result;this.index=0;this.mode='results';this.error=''}
+ show(result:Result){this.result=result;this.index=0;this.anchor=undefined;this.mode='results';this.error=''}
  preview(offset=0){
  if(!this.object||this.loading||this.draft)return
- this.offset=offset;this.index=0;this.cell=-1
+ this.offset=offset;this.index=0;this.cell=-1;this.anchor=undefined
  const {size:limit,order,applied}=this
  return this.execute(async run=>{
  const page=await get('preview',{...this.scope,offset,limit,order,...applied,run})
  if(page.columns.length&&!this.mongo)this.fields=page.columns.map((name,i)=>({name,type:page.types?.[i]??''}))
  return page
  })
+ }
+ /** Reads them once, and again after Refresh or when the columns changed, not for every page. */
+ async describe(){
+ const {scope,result}=this
+ if(!this.browser||!this.object||!result||this.mongo||this.profile.driver==='csv')return
+ const shape=JSON.stringify([scope,result.columns,result.types])
+ if(this.described===shape)return
+ this.described=shape;this.info=[];this.links=[]
+ const [links,info]=await Promise.allSettled([get('relations',scope),get('structure',scope)])
+ if(this.described!==shape)return
+ if(links.status==='fulfilled'&&!links.value.more)this.links=related(links.value.rows,scope.schema??'',scope.object!)
+ if(info.status==='fulfilled')this.info=info.value.rows
+ // The next page tries again.
+ if(links.status==='rejected'||info.status==='rejected')this.described=''
  }
  sortBy(column:string){
  const {order}=this
@@ -341,7 +362,7 @@ class Workspace{
  const next={...this.guide,[step]:true}
  next.closed=next.connect&&next.table&&next.query
  this.saveGuide(next)
- if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
+ if(next.closed)this.toast('You’re all set. Press '+mod+' K to find anything.')
  }
  async init(){
  try{for(const profile of await api?.profiles()??[]){
@@ -350,7 +371,7 @@ class Workspace{
  this.profiles.set(p.id,p)
  }this.firstRun=!this.profiles.size&&!localStorage.getItem('skipped');this.loaded=true}catch(e){this.loaded=false;this.toast(message(e))}
  }
- toast(text:string){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',4300)}
+ toast(text:string,time=4300){this.notice=text;clearTimeout(timer);timer=window.setTimeout(()=>this.notice='',time)}
  close(){this.modal=null}
  alias(p:Connection,db:string,value?:string){
  const key=JSON.stringify(['databaseLabel',p.id,db])
@@ -505,6 +526,7 @@ class Workspace{
  await api.remove(p.id)
  this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)
+ this.pending=this.pending.filter(x=>x.profile!==p.id)
  return true
  }
  async refresh(){
@@ -513,7 +535,7 @@ class Workspace{
  p.databases=await get('databases',{connection:p.id})
  await p.loadQueries()
  if(at)await p.load(at.database)
- if(t?.browser)await t.preview(t.offset)
+ if(t?.browser){t.described='';await t.preview(t.offset)}
  }catch(e){this.toast(message(e))}
  }
 }

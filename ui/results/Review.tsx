@@ -3,7 +3,7 @@ import {get,message} from '../api'
 import {Dialog} from '../Dialog'
 import {app,type Tab} from '../workspace/model'
 import {Grid} from './Grid'
-import {edits,compare} from './data'
+import {edits,compare,plural} from './data'
 import {observer} from 'mobx-react-lite'
 
 export function Review({t}:{t:Tab}){
@@ -34,12 +34,12 @@ export function Review({t}:{t:Tab}){
 }
 export const Compare=observer(function Compare({t}:{t:Tab}){
  const a=t.checkpoint,b=t.latest,name=t.frozenAt||t.results.length>1?'Result '+(t.frozenAt+1):''
- const keys=b?.columns?.filter(c=>a?.columns.includes(c))??[]
+ const keys=[...new Set(b?.columns)].filter(c=>a?.columns.includes(c))
  const [choice,choose]=useState('')
  const key=choice||(keys.includes('id')?'id':keys[0])
  const diff=a&&b?.columns?.length?compare(a,b,key):undefined
  return <Dialog title="Freeze & Compare" kind="full"><div className="dialog-form"><div className="dialog-bar">
- {a?<><span>{name&&name+' · '}Baseline · {t.frozen} → Latest</span><label htmlFor="match">Match by</label><select id="match" value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, run your query again, then come back here to see what changed.'}</div>
- {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{diff.rows.length} changes</div></>:!b?'The last run has no '+(name||'result')+' to compare with.':'Select a common column with unique values.'}</div>}
+ {a?<><span>{name&&name+' · '}Baseline · {t.frozen} · Compared with latest</span><label htmlFor="match">Match by</label><select id="match" value={key} onChange={e=>choose(e.target.value)}>{keys.map(c=><option key={c}>{c}</option>)}</select></>:'Save these results, run your query again, then come back here to see what changed.'}</div>
+ {a&&<div className="output">{diff?<><Grid data={diff}/><div className="bar">{plural(diff.rows.length,'change')}</div></>:!b?'The last run has no '+(name||'result')+' to compare with.':'Select a common column with unique values.'}</div>}
  <div className="dialog-actions"><button className="button aside" onClick={app.close}>Close</button><button className="button primary" disabled={!t.result?.columns?.length} onClick={()=>{t.freeze();app.close()}}>Save checkpoint</button></div></div></Dialog>
 })

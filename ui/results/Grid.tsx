@@ -1,17 +1,17 @@
 import {app,type Draft} from '../workspace/model'
-import {get,message} from '../api'
-import {binary,clipboard,generated,paste,related} from './range'
+import {message} from '../api'
+import {binary,clipboard,generated,paste} from './range'
 import {JsonCell} from './JsonCell'
 import {Related} from './Related'
 import type {Action} from '../connections/Explorer'
 import {useEffect,useState,useRef,useLayoutEffect} from 'react'
 import type {Result} from '../../shared/api'
-import {display,edits,kindOf} from './data'
+import {between,display,edits,kindOf,shown} from './data'
 import {observer} from 'mobx-react-lite'
 import type {Tab} from '../workspace/model'
 import {Menu} from '../connections/Explorer'
 import {Icon} from '../Icon'
-import {clear,remove} from './change'
+import {clear,remove,removeLabel} from './change'
 
 function CellInput({value,type,onSave}:{value:string;type:string;onSave:(v:string)=>void}){
  const ref=useRef<HTMLInputElement>(null)
@@ -25,30 +25,19 @@ function CellInput({value,type,onSave}:{value:string;type:string;onSave:(v:strin
 }
 export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  const [editing,edit]=useState(''),[point,openMenu]=useState<[number,number]>()
- const [anchor,select]=useState<[number,number]>(),[header,setHeader]=useState<number>()
- const [links,setLinks]=useState<ReturnType<typeof related>>([]),[info,metadata]=useState<unknown[][]>([])
+ const [header,setHeader]=useState<number>()
+ const anchor=t?.anchor,links=t?.links??[],info=t?.info??[]
+ const select=(next?:[number,number])=>{if(t)t.anchor=next}
  const [order,reorder]=useState<number[]>([]),[hidden,hide]=useState<number[]>([]),[pinned,pin]=useState(-1),[wide,fit]=useState<number[]>([])
  const signature=JSON.stringify(data.columns)
- useEffect(()=>{reorder([]);hide([]);pin(-1);fit([]);select(undefined)},[signature])
- useEffect(()=>{
- if(!t?.browser||!t.object||t.mongo||t.profile.driver==='csv')return
- let active=true
- const scope=t.scope
- void get('relations',scope).then(r=>{if(active&&!r.more)setLinks(related(r.rows,scope.schema??'',scope.object!))}).catch(()=>setLinks([]))
- void get('structure',scope).then(r=>{if(active)metadata(r.rows)}).catch(()=>metadata([]))
- return()=>{active=false}
- },[t,t?.result])
+ useEffect(()=>{reorder([]);hide([]);pin(-1);fit([]);if(t)t.anchor=undefined},[t,signature])
+ useEffect(()=>{void t?.describe()},[t,t?.result])
  const indices=data.columns.map((_,i)=>i)
  const visible=(order.length===indices.length?order:indices).filter(j=>!hidden.includes(j)).toSorted((a,b)=>Number(b===pinned)-Number(a===pinned))
  const sortable=!!t?.browser&&t.mode==='results'
- const filter=t?.filter.toLowerCase()
- const rows=data.rows.flatMap((row,i)=>!filter||row.some(v=>display(v).toLowerCase().includes(filter))?[i]:[])
+ const rows=shown(data,t?.filter??'')
  const focusRow=t?.index??0,focusColumn=t?.cell??-1
- function between(list:number[],a:number,b:number){
- const x=list.indexOf(a),y=list.indexOf(b)
- return x<0?[]:y<0?[a]:list.slice(Math.min(x,y),Math.max(x,y)+1)
- }
- const selected=between(rows,focusRow,anchor?.[0]??focusRow),columns=between(visible,focusColumn,anchor?.[1]??focusColumn)
+ const selected=t?between(rows,focusRow,anchor?.[0]??focusRow):[],columns=between(visible,focusColumn,anchor?.[1]??focusColumn)
  function stage(next:Draft){
  if(!t?.editable||!t.result)return
  const changes=edits(t.result,next),computed=info.filter(row=>generated(row[5])).map(row=>String(row[0]))
@@ -72,7 +61,7 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  const menu:Action[]=['TSV','CSV','JSON','Markdown',...(t.browser&&!t.mongo?['SQL INSERT']:[])].map(format=>['Copy as '+format,()=>copy(format)])
  if(t.editable){
  const removed=t.draft?.removed??[]
- menu.unshift(['Set to NULL',()=>clear(t)],['Set empty string',()=>stage({...data,rows:data.rows.with(focusRow,data.rows[focusRow].with(focusColumn,''))})],[removed.includes(focusRow)?'Keep row':'Delete row',()=>remove(t)],
+ menu.unshift(['Set to NULL',()=>clear(t)],['Set empty string',()=>stage({...data,rows:data.rows.with(focusRow,data.rows[focusRow].with(focusColumn,''))})],[removeLabel(t),()=>remove(t)],
  ['Duplicate row',()=>{
  if(info.length!==data.columns.length)return app.toast('Column metadata unavailable.')
  const row=data.rows[focusRow].map((v,c)=>{
@@ -88,11 +77,6 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  stage({...data,rows:next})
  }])
  menu.unshift(['Edit JSON',()=>{app.modal=<JsonCell value={String(data.rows[focusRow][focusColumn]??'')} save={v=>save(focusRow,focusColumn,v)}/>}])
- if(selected.length>1)menu.unshift(['Delete selected rows',()=>{
- const marked=new Set([...removed,...selected.filter(r=>r<t.result!.rows.length)])
- stage({...data,removed:[...marked],rows:data.rows.filter((_,r)=>r<t.result!.rows.length||!selected.includes(r))})
- select(undefined)
- }])
  }
  return menu
  }
@@ -113,6 +97,8 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  if(!e.shiftKey)select(undefined);else if(!anchor)select([focusRow,focusColumn])
  t.index=rows[rows.indexOf(focusRow)+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0)]??focusRow
  t.cell=visible[visible.indexOf(focusColumn)+(e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0)]??focusColumn
+ // The first cell of a row holds its number.
+ e.currentTarget.tBodies[0].rows[rows.indexOf(t.index)]?.cells[visible.indexOf(t.cell)+1]?.scrollIntoView({block:'nearest',inline:'nearest'})
  }} onCopy={e=>{
  if(!t||editing||!columns.length)return
  e.preventDefault()
@@ -129,8 +115,8 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  const sort=t.order?.column===title?t.order:undefined
  return <th {...props} key={j} aria-sort={sort?sort.descending?'descending':'ascending':undefined}><button className="sort" title={'Sort by '+title} disabled={t.loading||!!t.draft} onClick={()=>void t.sortBy(title)}>{name}{sort&&<Icon name={sort.descending?'down':'up'}/>}</button></th>
  })}</tr></thead>
- <tbody>{data.rows.map((row,i)=>{
- if(filter&&!row.some(v=>display(v).toLowerCase().includes(filter)))return null
+ <tbody>{rows.map(i=>{
+ const row=data.rows[i]
  return <tr key={i} className={(t?.index===i?'selected':'')+(t?.draft?.removed?.includes(i)?' removed':'')} onClick={()=>{if(t)t.index=i}}><td className="row-number" onClick={e=>{if(!t)return
  if(!e.shiftKey||!anchor)select([i,visible[0]])
  t.cell=visible.at(-1)??-1
@@ -145,7 +131,7 @@ export const Grid=observer(function Grid({data,t}:{data:Result;t?:Tab}){
  return <td key={j} title={text} className={[pinned===j?'fixed-col':'',wide.includes(j)?'wide-col':'',selected.includes(i)&&columns.includes(j)?'focused':'',v==null?'null':numeric?'numeric':'',current?'changed':'',t?.index===i&&t.cell===j?'focused':''].join(' ')}
  onMouseDown={e=>{if(t&&e.button===0&&!editing){e.currentTarget.closest('table')?.focus({preventScroll:true});if(e.shiftKey){if(!anchor)select([t.index,t.cell])}else select(undefined)}}}
  onClick={()=>{if(t)t.cell=j}} onDoubleClick={()=>{if(t?.editable&&!removed)edit(key)}} onContextMenu={e=>{if(!t||editing)return;e.preventDefault();setHeader(undefined);if(!selected.includes(i)||!columns.includes(j)){select(undefined);t.index=i;t.cell=j}openMenu([e.clientX,e.clientY])}}>
- {editing===key?<CellInput type={String(info.find(f=>f[0]===data.columns[j])?.[1]??data.types?.[j]??'')} value={String(v??'')} onSave={value=>save(i,j,value)}/>:text}{t?.browser&&t.mode==='results'&&links.map((link,n)=>link.source[0]===data.columns[j]&&link.source.every(c=>row[data.columns.indexOf(c)]!=null)&&<button key={n} className="related" title={'Preview '+link.table} onClick={e=>{e.stopPropagation();app.modal=<Related t={t} link={link} row={row}/>}}>{link.reverse?'↙':'↗'}</button>)}</td>
+ {editing===key?<CellInput type={String(info.find(f=>f[0]===data.columns[j])?.[1]??data.types?.[j]??'')} value={String(v??'')} onSave={value=>save(i,j,value)}/>:text}{t?.browser&&t.mode==='results'&&links.map((link,n)=>link.source[0]===data.columns[j]&&link.source.every(c=>row[data.columns.indexOf(c)]!=null)&&<button key={n} className="related" title={'Preview '+link.table} onClick={e=>{e.stopPropagation();app.modal=<Related t={t} link={link} row={row}/>}}><Icon name={link.reverse?'incoming':'outgoing'}/></button>)}</td>
  })}</tr>
  })}</tbody></table>{point&&t&&<Menu point={point} label={'Row '+(t.offset+t.index+1)} close={()=>openMenu(undefined)} actions={actions()}/>}</>
 })

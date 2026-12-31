@@ -26,6 +26,9 @@ const UNFINISHED: &str =
     "database request timed out. The server may still finish it, so check before you try again.";
 pub(crate) const UNFINISHED_STOP: &str =
     "Brrr stopped waiting, but the server may still finish this. Check before you try again.";
+/// Starts an error of `restricted` that is about the statement itself. Agents may read those, while other
+/// errors can name the host, user or file.
+pub const QUERY_ERROR: &str = "Query error: ";
 
 #[derive(Default)]
 pub struct Server {
@@ -90,7 +93,10 @@ impl Server {
                     self.execute(req).await
                 }
                 "command" if is_catalog_command(&req.query) => self.execute(req).await,
-                _ => self.restricted(req, true).await,
+                _ => self
+                    .restricted(req, true)
+                    .await
+                    .map_err(|e| e.strip_prefix(QUERY_ERROR).map(str::to_owned).unwrap_or(e)),
             };
         }
         self.execute(req).await
@@ -288,7 +294,7 @@ impl Server {
                         || q.contains("/*")
                         || q.contains([':', '$', '[', ']'])
                     {
-                        return Err("Read-only access supports only simple SELECT statements without functions.".into());
+                        return Err(format!("{QUERY_ERROR}Read-only access supports only simple SELECT statements without functions."));
                     }
                     client
                         .batch_execute("BEGIN READ ONLY")
@@ -299,8 +305,13 @@ impl Server {
                     } else {
                         q.to_owned()
                     };
-                    client.prepare(&text).await.map_err(|e| pg_message(&e))?;
-                    let rows = pg_run(&client, &text, None, true, ROW_LIMIT, control).await?;
+                    client
+                        .prepare(&text)
+                        .await
+                        .map_err(|e| format!("{QUERY_ERROR}{}", pg_message(&e)))?;
+                    let rows = pg_run(&client, &text, None, true, ROW_LIMIT, control)
+                        .await
+                        .map_err(|e| format!("{QUERY_ERROR}{e}"))?;
                     return Ok(if req.action == "safeRun" {
                         json!(rows)
                     } else {
@@ -901,7 +912,7 @@ async fn handle_mysql(pool: &MysqlPool, req: &Request, control: &Control) -> Res
             Ok(json!(mysql_rows_to_result(rows)))
         }
         "foreignKeys" => {
-            let sql = "SELECT CONSTRAINT_NAME, GROUP_CONCAT(CONCAT(COLUMN_NAME,' → ',REFERENCED_TABLE_SCHEMA,'.',REFERENCED_TABLE_NAME,'.',REFERENCED_COLUMN_NAME) ORDER BY ORDINAL_POSITION SEPARATOR ', '),'foreign key' FROM information_schema.key_column_usage WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_NAME IS NOT NULL GROUP BY CONSTRAINT_NAME ORDER BY CONSTRAINT_NAME";
+            let sql = "SELECT CONSTRAINT_NAME, GROUP_CONCAT(CONCAT(COLUMN_NAME,' REFERENCES ',REFERENCED_TABLE_SCHEMA,'.',REFERENCED_TABLE_NAME,'.',REFERENCED_COLUMN_NAME) ORDER BY ORDINAL_POSITION SEPARATOR ', '),'foreign key' FROM information_schema.key_column_usage WHERE TABLE_SCHEMA=? AND TABLE_NAME=? AND REFERENCED_TABLE_NAME IS NOT NULL GROUP BY CONSTRAINT_NAME ORDER BY CONSTRAINT_NAME";
             let rows: Vec<MysqlRow> = conn
                 .exec(sql, (&req.database, &req.object))
                 .await
@@ -1423,6 +1434,31 @@ async fn mongo_documents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancel_only_signals_the_requested_query() {
+        let server = Server::new();
+        let first = Arc::new(Notify::new());
+        let second = Arc::new(Notify::new());
+        server.runs.lock().unwrap().extend([
+            ("first".into(), first.clone()),
+            ("second".into(), second.clone()),
+        ]);
+        for (run, found) in [("unknown", false), ("first", true)] {
+            let req = serde_json::from_value(json!({"action":"cancel","run":run})).unwrap();
+            assert_eq!(server.handle(req).await.unwrap(), found);
+        }
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, first.notified())
+                .await
+                .is_ok()
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, second.notified())
+                .await
+                .is_err()
+        );
+    }
 
     #[test]
     fn editing_a_document_keeps_every_number_type() {
