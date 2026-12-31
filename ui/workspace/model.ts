@@ -6,7 +6,7 @@ import type {Condition,Diagram,Entity,Order,Profile,Result,SavedQuery,Scope} fro
 import {newDesign,type Design,type Section} from '../tables/design'
 import {newView,type View} from '../views/design'
 import type {Access} from '../users/changes'
-import {api,ask,get,mac,message,request} from '../api'
+import {api,ask,get,message,mod,request} from '../api'
 import {isLocal} from '../engines'
 import {packFind,unpackFind} from '../editor/saved'
 
@@ -341,7 +341,7 @@ class Workspace{
  const next={...this.guide,[step]:true}
  next.closed=next.connect&&next.table&&next.query
  this.saveGuide(next)
- if(next.closed)this.toast('You’re all set. Press '+(mac?'⌘':'Ctrl')+' K to find anything.')
+ if(next.closed)this.toast('You’re all set. Press '+mod+' K to find anything.')
  }
  async init(){
  try{for(const profile of await api?.profiles()??[]){

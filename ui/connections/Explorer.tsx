@@ -3,7 +3,7 @@ import {observable} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {Entity,SavedQuery} from '../../shared/api'
 import {app,isView,type Connection} from '../workspace/model'
-import {mac,message} from '../api'
+import {message,mod} from '../api'
 import {Icon,Tool,type Glyph} from '../Icon'
 import {connect,editConnection} from './ConnectionForm'
 import {isLocal} from '../engines'
@@ -111,7 +111,7 @@ const Queries=observer(function Queries({p,db}:{p:Connection;db:string}){
  if(app.filter&&!shown.length)return null
  const actions=(q:SavedQuery):Action[]=>[['Open',()=>app.openQuery(p,q)],['Rename',()=>rename(q.name)],['Delete query',()=>app.removeQuery(p,q)]]
  return <div><Row label="Queries" glyph="folder" open={open||!!app.filter} onClick={()=>set(!open)}/>
- <Collapse open={open||!!app.filter}>{!all.length&&<div className="tree-note">Press {mac?'⌘':'Ctrl'} S in a query to keep it here.</div>}
+ <Collapse open={open||!!app.filter}>{!all.length&&<div className="tree-note">Press {mod} S in a query to keep it here.</div>}
  {shown.map(q=>renaming===q.name?<NameField key={q.name} label="Query name" glyph="code" initial={q.name} save={to=>app.renameQuery(p,q,to)} close={()=>rename('')}/>
  :<MenuRow key={q.name} group="queries" label={q.name} actions={actions(q)}><Row label={q.name} glyph="code" selected={!!app.active&&app.tabsOf(p,q).includes(app.active)} onClick={()=>invoke(()=>app.openQuery(p,q))}/></MenuRow>)}</Collapse></div>
 })
@@ -264,5 +264,5 @@ export const Explorer=observer(function Explorer(){
  <label className="search"><Icon name="search"/><input id="search" placeholder="Filter objects…" value={app.filter} onChange={e=>app.filter=e.target.value}/><kbd>/</kbd></label>
  <nav id="tree" className="tree" data-folder="" data-drop={drag.over===''}>{naming&&<NameField label="Folder name" taken={x=>app.folders.includes(x)} save={value=>app.keepFolders([...app.folders,value])} close={()=>setNaming(false)}/>}{app.folders.map(name=><Folder key={name} name={name} profiles={profiles.filter(p=>p.folder===name)}/>)}{profiles.filter(p=>!p.folder).map(p=><Profile key={p.id} p={p}/>)}</nav><Ghost/>
  <GettingStarted/>
- <button id="prefs" onClick={()=>app.modal=<Preferences/>}>⚙　Preferences <small>{mac?'⌘':'Ctrl'} ,</small></button></aside>
+ <button id="prefs" onClick={()=>app.modal=<Preferences/>}><span className="labelled"><Icon name="settings"/>Preferences</span><small>{mod} ,</small></button></aside>
 })

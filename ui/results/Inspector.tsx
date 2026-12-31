@@ -14,7 +14,7 @@ export const Inspector=observer(function Inspector({t,doc,count}:{t:Tab;doc:Reco
  const text=JSON.stringify(doc,null,2)
  function move(step:number){t.index+=step;document.querySelectorAll('#output tbody tr')[t.index]?.scrollIntoView({block:'nearest'})}
  return <aside id="inspector"><div className="bar"><strong>{t.mongo?'Document':'Record '+String(doc.id??t.index+1)}</strong>
- <button disabled={!t.index} onClick={()=>move(-1)}>↑</button><button disabled={t.index>=count-1} onClick={()=>move(1)}>↓</button>
+ <Tool name="up" title="Previous record" disabled={!t.index} onClick={()=>move(-1)}/><Tool name="down" title="Next record" disabled={t.index>=count-1} onClick={()=>move(1)}/>
  <Tool title="Close inspector" name="x" onClick={()=>t.inspect=false}/></div>
  <div className="bar">{['Fields','JSON',...(t.mongo?['Tree']:[])].map(m=><button className={mode===m?'current':''} key={m} onClick={()=>set(m)}>{m}</button>)}</div>
  {mode==='JSON'?<pre>{text}</pre>:mode==='Tree'?<Tree name="Document" value={doc}/>:Object.entries(doc).map(([k,v])=><div key={k}><small>{k}</small><pre>{display(v)}</pre></div>)}

@@ -1,5 +1,5 @@
 import {observer} from 'mobx-react-lite'
-import {Tool} from '../Icon'
+import {Icon,Tool} from '../Icon'
 import type {Operator} from '../../shared/api'
 import type {Tab} from '../workspace/model'
 import {operatorsFor,withOperator} from './data'
@@ -20,7 +20,7 @@ export const Filter=observer(function Filter({t}:{t:Tab}){
  {c.values.map((value,j)=><input key={j} autoFocus={!j&&!value} required={c.operator!=='='&&c.operator!=='!='} aria-label={j?'To':'Value'} autoComplete="off" spellCheck={false} placeholder={c.operator==='in'?'Separate with commas':c.operator==='between'?j?'to':'from':'Value'} value={value} onChange={e=>c.values[j]=e.target.value}/>)}
  <Tool name="x" title="Remove condition" onClick={()=>t.conditions.splice(i,1)}/></div>
  })}
- <div className="condition"><button type="button" id="add-condition" disabled={!t.fields.length} onClick={add}>＋ Add condition</button>
+ <div className="condition"><button type="button" className="labelled" id="add-condition" disabled={!t.fields.length} onClick={add}><Icon name="plus"/>Add condition</button>
  <button className="button primary" id="apply-filter" disabled={locked}>Apply</button>
  {(t.applied.conditions.length>0||t.conditions.length>0)&&<button type="button" id="clear-filter" disabled={locked} onClick={()=>void t.clearFilter()}>Clear</button>}
  {!!t.draft&&<small>Save or discard your changes first.</small>}</div></form>
