@@ -526,7 +526,7 @@ test('a pairing code stays until it is approved and old MCP errors go away',asyn
  await expect(app.locator('.objects-row').first()).toBeVisible()
  await app.clock.install()
  await app.evaluate(()=>{
- const state={enabled:true,activity:[],command:'brrr',sessions:{one:{code:'abcd1234',grants:{} as Record<string,unknown>,running:{}}}}
+ const state={enabled:true,activity:[],command:'brrr',sessions:{one:{client:'Codex',code:'abcd1234',grants:{} as Record<string,unknown>,running:{}}}}
  const mock=window as unknown as {agents:(action:string)=>unknown;broken:boolean;listeners:Record<string,(e:unknown)=>void>}
  mock.agents=action=>{
  if(mock.broken&&action==='status')throw Error('MCP is not answering')
@@ -542,6 +542,7 @@ test('a pairing code stays until it is approved and old MCP errors go away',asyn
  await app.locator('#appearance').click()
  await app.getByRole('button',{name:/MCP/}).click()
  const panel=app.locator('.agents')
+ await expect(panel).toContainText('Codex / Session abcd1234')
  await panel.getByRole('button',{name:'Stop all agent queries'}).click()
  await expect(panel.locator('.danger')).toHaveText('Could not stop')
  // Polling must not wipe an error the user has yet to read.
