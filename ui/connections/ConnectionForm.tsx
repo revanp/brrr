@@ -75,6 +75,7 @@ function ConnectionForm({profile:p,config,initialDriver='postgres',initialFolder
  await get('test',{driver,uri,settings})
  if(!save)return say({tone:'ok',text:'It works! Save it to start exploring.'})
  const profile={id:p?.id??crypto.randomUUID(),name,driver,folder:folder.trim()||undefined}
+ if(!await app.releaseTabs(tabs))return
  const {persistent}=await api.save({...profile,uri,settings})
  if(p)app.remove(tabs)
  app.keepFolders()

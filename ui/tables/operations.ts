@@ -20,7 +20,7 @@ const reach=(kind:Operation['kind']):Reach=>kind==='dropDatabase'||kind==='renam
 export function guard({p,db,item,schema}:Target,over:Reach='table',except?:Tab){
  const tabs=app.tabs.filter(t=>t!==except&&t.profile===p&&t.database===db&&(over==='database'||(over==='schema'?(t.design??t.object)?.schema===schema:item&&same(t.object,item))))
  // Designers of a renamed schema close, so their changes count as pending too.
- if(tabs.some(t=>t.loading||t.draft||(over==='schema'||t.designer==='view')&&t.unsaved))throw Error('Finish pending edits and queries on this '+(over==='table'&&isView(item)?'view':over)+' first.')
+ if(tabs.some(t=>t.sessionOpen||t.loading||t.draft||(over==='schema'||t.designer==='view')&&t.unsaved))throw Error('Finish pending edits and queries on this '+(over==='table'&&isView(item)?'view':over)+' first.')
  return tabs
 }
 export function plan(target:Target,change:Operation,alias?:string):Plan{

@@ -104,7 +104,7 @@ function editorState(tab:Tab,execute: (state: EditorState) => void) {
     ],
   });
 }
-import {useLayoutEffect,useRef} from 'react'
+import {useLayoutEffect,useRef,useState,useEffect} from 'react'
 import {autorun,reaction} from 'mobx'
 import {observer} from 'mobx-react-lite'
 import type {Driver} from '../../shared/api'
@@ -146,14 +146,28 @@ export function Code({driver,text}:{driver:Driver;text:string}){
  },[driver,text])
  return <div className="code-view" ref={host}/>
 }
+const longTransaction=5*60*1000
+function TransactionBadge({start,label}:{start:number;label:string}){
+ const [overdue,warn]=useState(()=>Date.now()-start>=longTransaction)
+ useEffect(()=>{
+ if(overdue)return
+ const timeout=setTimeout(()=>{
+ warn(true)
+ app.toast('Transaction open for 5+ minutes in '+label+'. Check for locks.')
+ },start+longTransaction-Date.now())
+ return ()=>clearTimeout(timeout)
+ },[start,label,overdue])
+ return overdue?<strong className="danger">TX 5+ min · </strong>:<>TX · </>
+}
 export const Tabs=observer(function Tabs(){
  const selected=useRef<HTMLDivElement>(null)
  useLayoutEffect(()=>{void selected.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[app.active])
  return <div className="tabs"><div id="tabs" role="tablist"><div className={'query-tab pinned'+(app.active?'':' active')}><button role="tab" id="objects-tab" aria-selected={!app.active} onClick={()=>app.active=undefined}><Icon name="database"/><span>Objects</span></button></div>{app.tabs.toSorted((a,b)=>Number(b.pinned)-Number(a.pinned)).map(t=><div key={t.id} ref={app.active===t?selected:null} className={'query-tab'+(t===app.active?' active':'')}>
  <Tool name={t.pinned?'pinned':'pin'} title={t.pinned?'Unpin tab':'Pin tab'} onClick={()=>t.pinned=!t.pinned}/>
- <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><small className={t.profile.safety.environment}>{t.profile.safety.environment}{t.profile.safety.readOnly?' · RO':''}</small><span>{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
+ <button role="tab" aria-selected={app.active===t} onClick={()=>app.select(t)}><Icon name={t.browser?'table':t.designer==='users'?'user':t.designer?'columns':'file'}/><small className={t.profile.safety.environment}>{t.profile.safety.environment}{t.profile.safety.readOnly?' · RO':''}</small><span>{!!t.transactionSince&&<TransactionBadge key={t.transactionSince} start={t.transactionSince} label={t.label}/>}{t.label}{t.unsaved||t.dirty?' •':''}</span></button>
  {t.running&&<Tool name="stop" title={'Stop '+t.label} disabled={t.stopping} onClick={()=>void t.stop()}/>}
  <Tool name="x" title={'Close '+t.label} onClick={async()=>{
+ if(t.managedRun)return app.toast('Stop the query or wait for the transaction to finish.')
  if(t.running&&!t.browser&&!await ask('“'+t.label+'” is still running. Stop it and close the tab?'))return
  if(!await leave([t]))return
  void t.stop()
@@ -180,12 +194,36 @@ export function useEditor(t:Tab,execute:(state:EditorState)=>void){
  },[t])
  return {host,view}
 }
+const Transactions=observer(function Transactions({t,atomic}:{t:Tab;atomic:()=>void}){
+ const [now,tick]=useState(Date.now)
+ const start=t.transactionSince
+ useEffect(()=>{
+ if(!start)return
+ const timer=setInterval(()=>tick(Date.now()),1000)
+ return ()=>clearInterval(timer)
+ },[start])
+ const seconds=Math.max(0,Math.floor((now-start)/1000)),overdue=!!start&&now-start>=longTransaction
+ return <div className="transaction-bar">
+ <select aria-label="Commit mode" disabled={t.loading||!!start} value={t.manual?'manual':'auto'} onChange={async e=>{
+ const manual=e.target.value==='manual'
+ if(manual||await t.finish('releaseSession'))t.manual=manual
+ }}>
+ <option value="auto">Auto-commit</option><option value="manual">Manual commit</option>
+ </select>
+ {t.manual?<><span role="status" className={overdue?'danger':''}>{start?
+ (overdue?'Open for 5+ min · Check locks':'Transaction active')+' · '+t.transactionCount+' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):
+ t.sessionOpen?'Session open · Next Run starts a transaction':'Next Run starts a transaction'}</span>
+ <button className="button" disabled={!start||t.loading} onClick={()=>void t.finish('rollback')}>Rollback</button>
+ <button className="button primary" disabled={!start||t.loading} onClick={()=>void t.finish('commit')}>Commit</button></>:
+ <button className="button" disabled={t.loading||!t.profile.connected} onClick={atomic} title="Commit the selection or script only if every statement succeeds">Run in transaction</button>}
+ </div>
+})
 export const Editor=observer(function Editor({t}:{t:Tab}){
  const file=useRef<HTMLInputElement>(null)
  // A tab keeps its key bindings after this editor unmounts, so they pass the state in.
- function execute(s:EditorState){
+ function execute(s:EditorState,atomic=false){
  const {from,to}=s.selection.main
- void run(t,from===to?s.doc.toString():s.sliceDoc(from,to))
+ void run(t,from===to?s.doc.toString():s.sliceDoc(from,to),atomic)
  }
  const {host,view}=useEditor(t,execute)
  const text=()=>view.current!.state.doc.toString()
@@ -206,7 +244,9 @@ export const Editor=observer(function Editor({t}:{t:Tab}){
  <button className="labelled" id="format" onClick={reformat}><Icon name="format"/>Format</button><button id="explain" onClick={()=>app.add(t.profile,t.database,t.object,(isLocal(t.profile.driver)?'EXPLAIN QUERY PLAN ':'EXPLAIN ')+text(),'Explain')}>Explain</button>
  {!t.mongo&&!t.running&&<button id="run-current" className="button" title={'Run Current Statement ('+mod+' + Shift + Enter)'} disabled={!t.profile.connected||t.loading||!!t.draft} onClick={()=>runCurrent(t,view.current!.state)}><Icon name="play"/>Run Current Statement</button>}
  {t.running?<button className="button" id="stop" title={'Stop ('+mod+' + .)'} disabled={t.stopping} onClick={()=>void t.stop()}><Icon name="stop"/>{t.stopping?'Stopping…':'Stop'}</button>:<button className="button primary" id="run" disabled={!t.profile.connected||t.loading} onClick={()=>execute(view.current!.state)}><Icon name="play"/>{t.mongo&&t.operation==='query'?'Find':'Run'}<span id="run-shortcut">{mod} Enter</span></button>}
- </div></div><div id="editor" ref={host}/>
+ </div></div>
+ {!t.mongo&&!t.browser&&t.profile.driver!=='csv'&&!t.profile.safety.readOnly&&<Transactions t={t} atomic={()=>execute(view.current!.state,true)}/>}
+ <div id="editor" ref={host}/>
  <div id="resize" title="Drag to resize editor" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
  if(!e.currentTarget.hasPointerCapture(e.pointerId))return
  const main=e.currentTarget.closest('main')!

@@ -154,6 +154,10 @@ export const UpdatesSettings=observer(function UpdatesSettings(){
 })
 
 const releases=[
+ {version:'0.7.0',items:[
+ ['Manual commit','Keep a SQL session in one tab. Check results across runs, then commit or roll back.'],
+ ['Run in transaction','Run a selection or script together. An error closes the session and discards uncommitted changes.']
+ ]},
  {version:'0.6.0',items:[
  ['MCP Server','Pair an agent with selected connections, review activity and open draft queries.'],
  ['Connection safety','Label environments and restrict writes to a profile.'],

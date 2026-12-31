@@ -37,6 +37,17 @@ bun run start
 
 On first launch, Brrr welcomes you, lets you pick a theme, then asks what to connect. You can skip that step and connect later. A **Getting started** checklist in the sidebar then covers opening a table and running a query. Once you have a saved connection, Brrr opens the dashboard with everything disconnected. Select a connection in the explorer to open it.
 
+## Brrr 0.7 — SQL transactions
+
+PostgreSQL, MySQL/MariaDB and SQLite query tabs start in **Auto-commit**. Ordinary runs keep the previous behavior. A failed script can leave earlier changes in the database.
+
+- **Run in transaction** executes the selection or the full script and commits on success. A failed statement ends the session and discards uncommitted changes.
+- Choose **Manual commit** to start a transaction on the next Run. Use Run or Run Current Statement to check changes in the same tab. Other tabs use separate connections. **Commit** saves the transaction and **Rollback** discards it. Both keep the session for temporary tables and the next Run starts a new transaction.
+- Switch back to Auto-commit after finishing to free the connection. A manual session uses one connection slot. After five minutes a warning appears even when another tab is active, because open transactions can hold locks. Closing a tab with an open transaction asks what to do. Restoring tabs never restores live sessions.
+- The transaction counter includes writes with `RETURNING`, even when the grid shows only the first 500 rows. If Brrr cannot match a count to its statement, the counter shows that the count is unavailable. Rollback clears the result grid. Run the query again before exporting.
+- If the app rejects an oversized request before sending it, the transaction stays open. A database execution error or interrupted query ends the manual session, including temporary tables. Verify the database before retrying if a connection drops during commit. Use the buttons for transaction control. The server drivers conservatively reject unsupported SQL, including some comments and semicolons inside strings.
+- On MySQL/MariaDB use transactional tables such as InnoDB. Non-transactional writes cannot be undone. Most DDL can implicitly commit and is blocked in managed transactions. Creating a temporary table is allowed, and the temporary table itself survives Rollback.
+
 ## Brrr 0.6
 
 ### Use a local MCP agent
@@ -157,7 +168,7 @@ Brrr stores connection secrets in the OS keyring (`keyring` crate via Secret Ser
 
 ## Work with data
 
-- **SQL** — Press **Cmd + Enter** on macOS or **Ctrl + Enter** on Windows and Linux to run the selection or the entire editor. Each execution uses a separate SQL session. Transactions and temporary tables do not carry over between runs.
+- **SQL** — Press **Cmd + Enter** on macOS or **Ctrl + Enter** on Windows and Linux to run the selection or the entire editor. Auto-commit uses a separate SQL session for each execution. Choose Manual commit to keep the session across runs.
 - **Completion** — The SQL editor suggests keywords, tables, and the columns of tables your statement mentions. Type a table name or alias and a dot to see only its columns. Press **Tab** or **Enter** to accept. Names that need quotes get them. Use **Refresh** in the explorer after changing tables with a query.
 - **MongoDB** — Select a collection and enter a JSON filter such as `{"status":"active"}` in **Find filter** mode. Switch to **Database command** to run a command such as `{"ping":1}`. Select a document to inspect its JSON, fields or tree.
 - **Explorer** — Press **/** outside the editor to filter objects. Select a table or collection to preview its data, then use the arrows below the grid to change pages.

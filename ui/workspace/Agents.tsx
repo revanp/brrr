@@ -7,6 +7,7 @@ import {Diagram} from './Diagram'
 
 export const Protection=observer(function Protection(){
  async function change(p:Connection,next:Safety){
+ if(next.readOnly&&app.tabs.some(t=>t.profile===p&&(t.sessionOpen||t.managedRun)))return app.toast('Switch manual sessions to Auto-commit first.')
  try{if(api?.safety)p.safety=await api.safety(p.id,next)}catch(e){app.toast(message(e))}
  }
  return <div className="settings"><h3>Connection safety</h3>

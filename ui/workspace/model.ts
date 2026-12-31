@@ -68,6 +68,39 @@ export class Connection {
 /** A result with changes that aren’t saved yet. `removed` holds the indexes of rows to delete. */
 export interface Draft extends Result{removed?:number[]}
 export class Tab{
+ manual=false
+ sessionOpen=false
+ transactionSince=0
+ transactionRows:number|null=0
+ managedRun=false
+ get transactionCount(){return this.transactionRows===null?'Affected row count unavailable':this.transactionRows+(this.transactionRows===1?' row affected':' rows affected')}
+ async finish(action:'commit'|'rollback'|'releaseSession'){
+ if(this.loading)return false
+ if(!this.sessionOpen)return true
+ this.loading=true
+ try{
+ await get(action,{...this.scope,session:this.id})
+ if(action!=='releaseSession')app.toast(action==='commit'?'Transaction committed.':'Transaction rolled back.')
+ this.error=''
+ this.stopped=false
+ if(action==='rollback'||action==='releaseSession'&&this.transactionSince){
+ this.result=undefined
+ this.results=[]
+ this.affected=0
+ }
+ this.sessionOpen=action!=='releaseSession'
+ this.transactionSince=this.transactionRows=0
+ return true
+ }catch(e){
+ if(action!=='releaseSession'){
+ this.sessionOpen=false
+ this.transactionSince=this.transactionRows=0
+ }
+ this.error=message(e)+(action==='commit'?' Verify the outcome before retrying.':'')
+ app.toast(this.error)
+ return false
+ }finally{this.loading=false}
+ }
  pinned=false
  cursor=-1
  started=0
@@ -487,11 +520,20 @@ class Workspace{
  }catch(e){this.toast(message(e))}
  finally{this.connecting=''}
  }
+ async releaseTabs(tabs:Tab[]){
+ for(const t of tabs){
+ if(t.managedRun||t.sessionOpen&&t.loading){this.toast('Wait for the transaction to finish or stop it.');return false}
+ if(t.transactionSince&&!await ask('Roll back the open transaction in '+t.label+' on '+t.profile.title+' / '+t.database+'? Cancel to review or commit it first.'))return false
+ }
+ for(const t of tabs)if(t.sessionOpen&&!await t.finish('releaseSession'))return false
+ return true
+ }
  async disconnect(p:Connection,db?:string){
  const tabs=this.tabs.filter(t=>t.profile===p&&(db===undefined||t.database===db))
  if(this.connecting||tabs.some(t=>t.loading))return this.toast('Wait for active operations.')
  if(tabs.length&&!await ask((db===undefined?'Disconnect from '+p.title:'Close '+db)+' and close '+tabs.length+(tabs.length===1?' tab':' tabs')+'? Unsaved queries and edits will be lost.'))return
  try{
+ if(!await this.releaseTabs(tabs))return
  if(db===undefined){
  await get('disconnect',{connection:p.id})
  p.connected=p.opened=false;p.databases=[];p.objects.clear()
@@ -523,6 +565,7 @@ class Workspace{
  if(this.connecting===p.id||tabs.some(t=>t.loading))throw Error('Wait for active operations.')
  const saved=(await api?.queries(p.id)??[]).length
  if(!api||!await ask('Remove '+p.title+' from Brrr'+(tabs.length?' and close '+tabs.length+(tabs.length===1?' tab':' tabs'):'')+'? '+(saved?(saved===1?'Its saved query is':'Its '+saved+' saved queries are')+' deleted too. ':'')+(isLocal(p.driver)?'Your files aren’t touched.':'The databases on the server aren’t touched.')))return false
+ if(!await this.releaseTabs(tabs))return false
  await api.remove(p.id)
  this.keepFolders()
  this.remove(tabs);this.profiles.delete(p.id)

@@ -1,5 +1,5 @@
 import {MySQL,PostgreSQL,SQLDialect,SQLite} from '@codemirror/lang-sql'
-import type {Driver} from '../../shared/api'
+import type {Driver,Result} from '../../shared/api'
 
 // CodeMirror's MySQL dialect reads \' as the end of a string, which splits statements in the wrong place.
 const mysql=SQLDialect.define({...MySQL.spec,backslashEscapes:true})
@@ -41,6 +41,23 @@ const words=(sql:string,node:Node)=>{
  const out:string[]=[]
  for(let child=node.firstChild;child;child=child.nextSibling)if(!child.name.endsWith('Comment'))out.push(sql.slice(child.from,child.to).toLowerCase())
  return out
+}
+/** Server drivers return a result set for both reads and DML with RETURNING. */
+export function countReturning(driver:Driver,sql:string,results:Result[]){
+ if(driver==='sqlite'||!results.some(r=>r.columns.length)||!/\breturning\b/i.test(sql))return true
+ const statements=dialectOf(driver).language.parser.parse(sql).topNode.getChildren('Statement')
+ .map(node=>words(sql,node)).filter(list=>list.some(word=>word!==';'))
+ if(statements.length!==results.length)return false
+ for(const [i,list] of statements.entries()){
+ const result=results[i]
+ if(!result.columns.length||!list.includes('returning'))continue
+ const verb=list[0]==='with'?list.find(word=>/^(select|insert|update|delete|merge|replace|values|table)$/.test(word)):list[0]
+ if(verb&&/^(insert|update|delete|merge|replace)$/.test(verb)){
+ if(result.more&&result.returned===undefined)return false
+ result.affected=result.returned??result.rows.length
+ }
+ }
+ return true
 }
 /** How many blocks these words open and don't close, as in BEGIN … IF … THEN … END IF; … END. */
 function depth(list:string[]){

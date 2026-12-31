@@ -1048,6 +1048,10 @@ async fn read_only_profiles_still_answer_catalog_queries() {
         let table = format!("catalog_{driver}");
         open.run(&format!("DROP TABLE IF EXISTS {table}; CREATE TABLE {table}(id int); INSERT INTO {table} VALUES(1)")).await.unwrap();
         let (_folder, db) = read_only(driver).await;
+        for action in ["beginRun","sessionRun","atomicRun","commit"]{
+            let denied=db.send(json!({"action":action,"session":"locked","query":format!("DELETE FROM {table}")})).await.unwrap_err();
+            assert!(denied.contains("Read-only"),"{denied}");
+        }
         for query in reads {
             let found = db.send(json!({"action":"query","query":query})).await;
             assert!(!found.unwrap()["rows"].as_array().unwrap().is_empty(), "{query}");
@@ -1177,4 +1181,78 @@ async fn browsing_mysql_leaves_no_transaction_open() {
         db.run("SELECT a FROM browsed").await.unwrap()[0]["rows"],
         json!([["3"]])
     );
+}
+
+#[tokio::test]
+#[ignore]
+async fn editor_transactions() {
+    for driver in ["postgres", "mysql"] {
+        let db = Db::open(driver).await;
+        db.run("DROP TABLE IF EXISTS editor_tx").await.unwrap();
+        db.run("CREATE TABLE editor_tx(id INT PRIMARY KEY)")
+            .await
+            .unwrap();
+        let tx = |action: &str, query: &str| {
+            db.send(json!({"action":action,"session":"one","query":query,"run":"editor"}))
+        };
+        tx("beginRun","CREATE TEMPORARY TABLE scratch(id INT); INSERT INTO scratch VALUES(1); INSERT INTO editor_tx SELECT * FROM scratch").await.unwrap();
+        let rows = || db.run("SELECT * FROM editor_tx");
+        assert_eq!(rows().await.unwrap()[0]["rows"], json!([]));
+        assert_eq!(
+            tx("sessionRun", "SELECT * FROM editor_tx").await.unwrap()[0]["rows"],
+            json!([["1"]])
+        );
+        let series = if driver == "postgres" {
+            Some("generate_series(2,502)")
+        } else if db.run("SELECT version()").await.unwrap()[0]["rows"][0][0]
+            .as_str()
+            .unwrap()
+            .contains("MariaDB")
+        {
+            Some("seq FROM seq_2_to_502")
+        } else {
+            None
+        };
+        if let Some(series) = series {
+            let sql=format!("INSERT INTO editor_tx SELECT {series} RETURNING id; DELETE FROM editor_tx WHERE id>1 RETURNING id; SELECT id FROM editor_tx");
+            let batch = tx("sessionRun", &sql).await.unwrap();
+            for result in &batch.as_array().unwrap()[..2] {
+                assert_eq!(result["returned"], 501);
+                assert_eq!(result["rows"].as_array().unwrap().len(), 500);
+            }
+            assert!(batch[2]["affected"].is_null());
+        }
+        tx("commit", "").await.unwrap();
+        tx(
+            "sessionRun",
+            "DELETE FROM editor_tx WHERE id IN (SELECT id FROM scratch)",
+        )
+        .await
+        .unwrap();
+        tx("rollback", "").await.unwrap();
+        tx("releaseSession", "").await.unwrap();
+        assert!(tx(
+            "atomicRun",
+            "DELETE FROM editor_tx; INSERT INTO editor_tx VALUES(2),(2)"
+        )
+        .await
+        .is_err());
+        assert_eq!(rows().await.unwrap()[0]["rows"], json!([["1"]]));
+        tx("beginRun", "DELETE FROM editor_tx").await.unwrap();
+        let slow = if driver == "postgres" {
+            "SELECT pg_sleep(10)"
+        } else {
+            "SELECT SLEEP(10)"
+        };
+        let stopped = db
+            .cancel(json!({"action":"sessionRun","session":"one","query":slow}))
+            .await
+            .unwrap_err();
+        assert!(stopped.starts_with("Query stopped"), "{stopped}");
+        assert_eq!(rows().await.unwrap()[0]["rows"], json!([["1"]]));
+        assert!(tx("commit", "").await.is_err());
+        tx("atomicRun", "DELETE FROM editor_tx").await.unwrap();
+        assert_eq!(rows().await.unwrap()[0]["rows"], json!([]));
+        db.run("DROP TABLE editor_tx").await.unwrap();
+    }
 }

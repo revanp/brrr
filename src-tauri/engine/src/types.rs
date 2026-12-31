@@ -111,6 +111,8 @@ pub struct Request {
     #[serde(default)]
     pub run: String,
     #[serde(default)]
+    pub session: String,
+    #[serde(default)]
     pub sort: String,
     #[serde(default)]
     pub limit: usize,
@@ -145,6 +147,9 @@ pub struct QueryResult {
     pub rows: Vec<Vec<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub affected: Option<u64>,
+    /// Full count when the driver drained more rows than the grid can display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returned: Option<u64>,
     pub more: bool,
 }
 
@@ -155,6 +160,7 @@ impl QueryResult {
             types: None,
             rows: Vec::new(),
             affected: None,
+            returned: None,
             more: false,
         }
     }

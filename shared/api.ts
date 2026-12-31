@@ -4,7 +4,7 @@ export interface Config {uri:string;settings?:Record<string,string|boolean|numbe
 /** A query the user saved as a file, listed under its database. */
 export interface SavedQuery {database:string;name:string}
 export interface Entity {name:string;schema:string;kind:string}
-export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number}
+export interface Result {columns:string[];rows:unknown[][];types?:string[];more?:boolean;affected?:number;returned?:number}
 export type Diagram=[string,[string,string,string][]][]
 /** `remove` deletes the row that `before` describes. */
 export type Edit={values:Record<string,unknown>;before?:Record<string,unknown>;remove?:boolean}
@@ -24,6 +24,12 @@ export interface Operations {
  preview:Operation<Scope&{offset:number;limit:number;order?:Order;conditions?:Condition[];any?:boolean;run?:string},Result>
  query:Operation<Scope&{query:string;limit?:number;sort?:string;run?:string},Result>
  /** SQL only: one result per statement. */
+ beginRun:Operation<Scope&{session:string;query:string;run:string},Result[]>
+ sessionRun:Operation<Scope&{session:string;query:string;run:string},Result[]>
+ atomicRun:Operation<Scope&{query:string;run:string},Result[]>
+ commit:Operation<Scope&{session:string},boolean>
+ rollback:Operation<Scope&{session:string},boolean>
+ releaseSession:Operation<Scope&{session:string},boolean>
  run:Operation<Scope&{query:string;run:string},Result[]>
  /** Stops the request that was sent with the same `run`. False when it had already ended. */
  cancel:Operation<{run:string},boolean>

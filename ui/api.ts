@@ -73,10 +73,11 @@ export const mod=mac?'Cmd':'Ctrl'
 // In the desktop app, Tauri's dialog plugin makes window.confirm async. Without await, its Promise always counts as yes.
 export const ask=async(text:string)=>await confirm(text)
 export const message=(e:unknown)=>e instanceof Error?e.message:String(e)
+export class LocalRequestError extends Error {}
 export async function request<K extends Op>(action:K,params:Operations[K]['params']){
- if(!api)throw Error('Open Brrr in the desktop app to connect to a database.')
+ if(!api)throw new LocalRequestError('Open Brrr in the desktop app to connect to a database.')
  const payload:Request<K>={action,...params}
- if(new Blob([JSON.stringify(payload)]).size>8*1024*1024-128)throw Error('Request too large. Submit fewer rows at once.')
+ if(new Blob([JSON.stringify(payload)]).size>8*1024*1024-128)throw new LocalRequestError('Request too large. Submit fewer rows at once.')
  const reply=await api.request<K>(payload)
  if(reply.error)throw Error(reply.error)
  return reply

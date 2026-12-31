@@ -2220,3 +2220,18 @@ dialog.transfer{width:min(1040px,calc(100vw - 32px))}
 .data-grid .fixed-col {position:sticky;left:0;background:var(--panel);z-index:2}
 .data-grid th.fixed-col {z-index:4}
 .preferences .settings {min-width:0;overflow:auto;max-height:68vh}
+
+.transaction-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 13px;
+  background: var(--side);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.transaction-bar span { flex: 1; font-variant-numeric: tabular-nums }
+.transaction-bar .button, .transaction-bar select { height: 28px; padding: 3px 9px; font-size: 12px }

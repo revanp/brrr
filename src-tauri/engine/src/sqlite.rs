@@ -223,7 +223,11 @@ fn list(conn: &Connection, sql: &str, table: &str, control: &Control) -> Result<
 }
 
 /// Returns one result per statement. SQLite reads rows as they are asked for, so stopping at the limit is free.
-fn run(conn: &Connection, query: &str, control: &Control) -> Result<Vec<QueryResult>, String> {
+pub(crate) fn run(
+    conn: &Connection,
+    query: &str,
+    control: &Control,
+) -> Result<Vec<QueryResult>, String> {
     let mut results: Vec<QueryResult> = Vec::new();
     let mut batch = Batch::new(conn, query);
     loop {
@@ -234,12 +238,16 @@ fn run(conn: &Connection, query: &str, control: &Control) -> Result<Vec<QueryRes
                 .next()
                 .map_err(|e| control.sqlite_error(&e))
                 .and_then(|next| match next {
-                    Some(mut statement) => read(&mut statement, &[], ROW_LIMIT, control).map(Some),
+                    Some(mut statement) => {
+                        let writes = !statement.readonly();
+                        read(&mut statement, &[], ROW_LIMIT, control)
+                            .map(|rows| Some((rows, writes)))
+                    }
                     None => Ok(None),
                 });
         match result {
-            Ok(Some(mut result)) => {
-                if result.columns.is_empty() {
+            Ok(Some((mut result, writes))) => {
+                if writes || result.columns.is_empty() {
                     // `changes` keeps the count of an earlier statement when this one writes nothing.
                     let wrote = conn.total_changes() != before;
                     result.affected = Some(if wrote { conn.changes() } else { 0 });

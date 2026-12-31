@@ -35,9 +35,21 @@ export async function saveQuery(t:Tab){
 export async function leave(tabs:Tab[]){
  if(app.prompt)return false
  for(const t of tabs){
- if(t.unsaved||t.dirty)app.select(t)
+ if(t.managedRun||t.sessionOpen&&t.loading){app.toast('Stop the query or wait for the transaction to finish.');return false}
+ if(t.unsaved||t.dirty||t.transactionSince)app.select(t)
+ if(t.transactionSince){
+ const choice=await new Promise<'commit'|'rollback'|null>(resolve=>{
+ const done=(answer:'commit'|'rollback'|null)=>{app.prompt=null;resolve(answer)}
+ app.prompt=<Dialog title="Open transaction" close={()=>done(null)}><div className="dialog-form">
+ <div className="form-body"><strong>{t.profile.title} / {t.database}</strong><p>{t.label} · {t.transactionCount}</p>Commit or roll back before closing this tab?</div>
+ <div className="dialog-actions"><button className="button aside" onClick={()=>done(null)}>Cancel</button>
+ <button className="button" onClick={()=>done('rollback')}>Rollback</button><button className="button" onClick={()=>done('commit')}>Commit</button></div>
+ </div></Dialog>
+ })
+ if(!choice||!await t.finish(choice))return false
+ }
  if(t.unsaved&&!await ask(t.designer==='users'?'Discard your changes to this user?':t.designer?t.object?'Discard your changes to '+t.object.name+'?':'Discard this '+t.designer+' design?':'Discard pending changes?'))return false
  if(t.dirty&&!await prompt(t,true))return false
  }
- return true
+ return app.releaseTabs(tabs)
 }

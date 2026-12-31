@@ -1,3 +1,4 @@
+mod transaction;
 use crate::connection::{connect_pg, open, pg_message, Connection};
 use crate::sqlite;
 use crate::stop::{is_plain_read, Control, Stop, MYSQL_SERVER};
@@ -34,6 +35,7 @@ pub const QUERY_ERROR: &str = "Query error: ";
 pub struct Server {
     profiles: Option<Arc<crate::ProfileStore>>,
     connections: RwLock<HashMap<String, Arc<Connection>>>,
+    sessions: Mutex<HashMap<(String, String, String), transaction::Session>>,
     runs: Mutex<HashMap<String, Arc<Notify>>>,
 }
 
@@ -59,6 +61,7 @@ impl Server {
     /// Lets go of every connection, which deletes the temporary copies of CSV files.
     pub async fn close_all(&self) {
         self.connections.write().await.clear();
+        self.sessions.lock().unwrap().clear();
     }
 
     pub async fn restricted(&self, mut req: Request, data: bool) -> Result<Value, String> {
@@ -82,7 +85,7 @@ impl Server {
     pub async fn handle(&self, mut req: Request) -> Result<Value, String> {
         if !matches!(
             req.action.as_str(),
-            "test" | "connect" | "disconnect" | "cancel"
+            "test" | "connect" | "disconnect" | "cancel" | "releaseSession" | "rollback"
         ) && self.read_only(&req.connection).await?
         {
             // The app reads catalogs with SQL of its own, which `restricted` is too strict for.
@@ -169,6 +172,7 @@ impl Server {
     async fn run_until(&self, req: Request, cancelled: &Notify) -> Result<Value, String> {
         let control = Control::default();
         let command = req.action == "command";
+        let managed = matches!(req.action.as_str(), "beginRun" | "sessionRun" | "atomicRun");
         let mut work = std::pin::pin!(self.dispatch(req, &control));
         let timed_out = tokio::select! {
             result = &mut work => return result,
@@ -203,7 +207,7 @@ impl Server {
         } else {
             "Query stopped."
         };
-        Err(if keeps {
+        Err(if keeps && !managed {
             format!("{reason} Statements that had already finished keep their changes.")
         } else {
             reason.to_string()
@@ -225,6 +229,7 @@ impl Server {
                 }
                 let previous = {
                     let mut map = self.connections.write().await;
+                    self.clear_sessions(&req.connection);
                     map.insert(req.connection.clone(), Arc::new(conn))
                 };
                 if let Some(prev) = previous {
@@ -235,6 +240,7 @@ impl Server {
             "disconnect" => {
                 let removed = {
                     let mut map = self.connections.write().await;
+                    self.clear_sessions(&req.connection);
                     map.remove(&req.connection)
                 };
                 if let Some(conn) = removed {
@@ -250,6 +256,12 @@ impl Server {
         }
         let conn = self.connection(&req.connection).await?;
 
+        if matches!(
+            req.action.as_str(),
+            "beginRun" | "sessionRun" | "atomicRun" | "commit" | "rollback" | "releaseSession"
+        ) {
+            return self.transaction(conn, req, control).await;
+        }
         match conn.as_ref() {
             Connection::Postgres {
                 base_config,
@@ -707,6 +719,10 @@ async fn pg_run(
                 }
             }
             SimpleQueryMessage::CommandComplete(affected) => {
+                // The simple protocol reports a count for SELECT as well as DML.
+                if let Some(out) = current.as_mut().filter(|out| out.more && !cut) {
+                    out.returned = Some(affected);
+                }
                 results.push(current.take().unwrap_or_else(|| QueryResult {
                     affected: Some(affected),
                     ..QueryResult::empty(Vec::new())
@@ -1156,6 +1172,7 @@ async fn mysql_run(
         } else {
             out.types = Some(columns.iter().map(mysql_type).collect());
         }
+        let mut returned = 0;
         loop {
             let row = match result.next().await {
                 Ok(Some(row)) => row,
@@ -1163,6 +1180,7 @@ async fn mysql_run(
                 Err(_) if stopped => break,
                 Err(e) => return Err(explain(e, results.len())),
             };
+            returned += 1;
             if out.rows.len() < limit {
                 out.rows
                     .push(row.unwrap().into_iter().map(mysql_value_to_json).collect());
@@ -1170,6 +1188,9 @@ async fn mysql_run(
                 out.more = true;
                 stopped = cut && control.cut().await;
             }
+        }
+        if out.more && !cut {
+            out.returned = Some(returned);
         }
         results.push(out);
         if stopped {
